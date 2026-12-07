@@ -330,6 +330,54 @@ export function attachLibraryMatchesToWorks(
 }
 
 /**
+ * Selects up to `limit` works sorted by descending popularity while ensuring
+ * titles already saved in the user's library are preserved even when ranked
+ * below `limit` globally.
+ */
+export function selectTopWorksPreservingLibrary(
+  allWorks: ReadonlyArray<FilmographyWork>,
+  libraryRows: ReadonlyArray<MinimalLibraryRow>,
+  limit = 48,
+): {
+  works: FilmographyWork[];
+  watchedCount: number;
+  inLibraryCount: number;
+} {
+  const sortedAll = [...allWorks].sort((a, b) => b.popularityWeight - a.popularityWeight);
+  const full = attachLibraryMatchesToWorks(sortedAll, libraryRows);
+  if (full.works.length <= limit) return full;
+
+  const inLib: FilmographyWork[] = [];
+  const unseen: FilmographyWork[] = [];
+  for (const work of full.works) {
+    if (work.libraryItem !== null) {
+      inLib.push(work);
+    } else {
+      unseen.push(work);
+    }
+  }
+
+  const keptInLib = inLib.slice(0, limit);
+  const fillCount = Math.max(0, limit - keptInLib.length);
+  const selected = [...keptInLib, ...unseen.slice(0, fillCount)].sort(
+    (a, b) => b.popularityWeight - a.popularityWeight,
+  );
+
+  let watchedCount = 0;
+  let inLibraryCount = 0;
+  for (const work of selected) {
+    if (work.libraryItem) {
+      inLibraryCount += 1;
+      if (work.libraryItem.status === "watched") {
+        watchedCount += 1;
+      }
+    }
+  }
+
+  return { works: selected, watchedCount, inLibraryCount };
+}
+
+/**
  * Strips AniList markdown links `[label](url)` and emphasis (`__` / `**`)
  * on top of `cleanAnilistDescription` so staff bios read cleanly in plain UI copy.
  */

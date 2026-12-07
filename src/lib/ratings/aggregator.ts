@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { getExternalIds } from "@/lib/tmdb/discover";
@@ -18,7 +19,7 @@ import {
 
 /** Revalidate external aggregator scores once per week. */
 const RATINGS_REVALIDATE_SECONDS = 60 * 60 * 24 * 7;
-const FETCH_TIMEOUT_MS = 5500;
+const FETCH_TIMEOUT_MS = 3800;
 
 const PUBLIC_WEB_HEADERS: Record<string, string> = {
   "User-Agent": "Mozilla/5.0 (compatible; MyListMetadata/1.0; +https://my-list-henna.vercel.app)",
@@ -44,28 +45,40 @@ async function fetchTextSafe(url: string, headers: Record<string, string>): Prom
   }
 }
 
-async function fetchJsonSafe(url: string, headers: Record<string, string>): Promise<unknown> {
+async function fetchJsonWithStatus(
+  url: string,
+  headers: Record<string, string>,
+): Promise<{ ok: true; data: unknown } | { ok: false; data: null }> {
   try {
     const res = await fetch(url, {
       headers,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       next: { revalidate: RATINGS_REVALIDATE_SECONDS },
     });
-    if (!res.ok) return null;
-    return await res.json();
+    if (!res.ok) return { ok: false, data: null };
+    const data: unknown = await res.json();
+    return { ok: true, data };
   } catch {
-    return null;
+    return { ok: false, data: null };
   }
 }
 
-async function searchWikidataQids(statementQuery: string): Promise<string[]> {
+async function fetchJsonSafe(url: string, headers: Record<string, string>): Promise<unknown> {
+  const res = await fetchJsonWithStatus(url, headers);
+  return res.ok ? res.data : null;
+}
+
+async function searchWikidataQids(
+  statementQuery: string,
+): Promise<{ ok: boolean; qids: string[] }> {
   const url =
     `https://www.wikidata.org/w/api.php?action=query&list=search` +
     `&srsearch=${encodeURIComponent(statementQuery)}&srlimit=3&format=json`;
-  const raw = await fetchJsonSafe(url, API_HEADERS);
-  if (!raw || typeof raw !== "object") return [];
-  const search = (raw as { query?: { search?: unknown } }).query?.search;
-  if (!Array.isArray(search)) return [];
+  const res = await fetchJsonWithStatus(url, API_HEADERS);
+  if (!res.ok) return { ok: false, qids: [] };
+  if (!res.data || typeof res.data !== "object") return { ok: true, qids: [] };
+  const search = (res.data as { query?: { search?: unknown } }).query?.search;
+  if (!Array.isArray(search)) return { ok: true, qids: [] };
   const qids: string[] = [];
   for (const row of search) {
     if (!row || typeof row !== "object") continue;
@@ -74,18 +87,28 @@ async function searchWikidataQids(statementQuery: string): Promise<string[]> {
       qids.push(title);
     }
   }
-  return qids;
+  return { ok: true, qids };
 }
 
-async function fetchWikidataEntities(qids: ReadonlyArray<string>) {
-  if (qids.length === 0) return null;
+async function fetchWikidataEntities(
+  qids: ReadonlyArray<string>,
+): Promise<
+  { ok: true; data: ReturnType<typeof parseWikidataEntities> | null } | { ok: false; data: null }
+> {
+  if (qids.length === 0) return { ok: true, data: null };
   const url =
     `https://www.wikidata.org/w/api.php?action=wbgetentities` +
     `&ids=${encodeURIComponent(qids.join("|"))}&props=claims&format=json`;
-  const raw = await fetchJsonSafe(url, API_HEADERS);
-  if (!raw || typeof raw !== "object") return null;
-  return parseWikidataEntities(raw, qids);
+  const res = await fetchJsonWithStatus(url, API_HEADERS);
+  if (!res.ok) return { ok: false, data: null };
+  if (!res.data || typeof res.data !== "object") return { ok: true, data: null };
+  return { ok: true, data: parseWikidataEntities(res.data, qids) };
 }
+
+type MediaWikiOutcome =
+  | { status: "hit"; metadata: ParsedWikidataMetadata }
+  | { status: "empty" }
+  | { status: "error" };
 
 async function resolveViaMediaWikiApi(
   source: string,
@@ -93,31 +116,46 @@ async function resolveViaMediaWikiApi(
   safeNumericId: string | null,
   safeImdbId: string | null,
   preResolvedWikidataId: string | null,
-): Promise<ParsedWikidataMetadata | null> {
+): Promise<MediaWikiOutcome> {
   let qids: string[] =
     preResolvedWikidataId && WIKIDATA_QID_RE.test(preResolvedWikidataId)
       ? [preResolvedWikidataId]
       : [];
+  let hadApiError = false;
 
   if (qids.length === 0 && safeNumericId) {
+    let query: string | null = null;
     if (source === "anilist") {
-      qids = await searchWikidataQids(`haswbstatement:P8729=${safeNumericId}`);
+      // Anime library items may use either MAL ID (P4086) or AniList ID (P8729).
+      query = `haswbstatement:P4086=${safeNumericId}|P8729=${safeNumericId}`;
     } else if (source === "tmdb" && kind === "movie") {
-      qids = await searchWikidataQids(`haswbstatement:P4947=${safeNumericId}`);
+      query = `haswbstatement:P4947=${safeNumericId}`;
     } else if (source === "tmdb" && kind === "tv") {
-      qids = await searchWikidataQids(`haswbstatement:P4983=${safeNumericId}`);
+      query = `haswbstatement:P4983=${safeNumericId}`;
+    }
+
+    if (query) {
+      const searchRes = await searchWikidataQids(query);
+      if (!searchRes.ok) hadApiError = true;
+      else qids = searchRes.qids;
     }
   }
 
   if (qids.length === 0 && safeImdbId) {
-    qids = await searchWikidataQids(`haswbstatement:P345=${safeImdbId}`);
+    const imdbSearch = await searchWikidataQids(`haswbstatement:P345=${safeImdbId}`);
+    if (!imdbSearch.ok) hadApiError = true;
+    else qids = imdbSearch.qids;
   }
 
-  if (qids.length === 0) return null;
+  if (qids.length === 0) {
+    return hadApiError ? { status: "error" } : { status: "empty" };
+  }
 
-  const primary = await fetchWikidataEntities(qids.slice(0, 3));
-  if (!primary) return null;
+  const primaryRes = await fetchWikidataEntities(qids.slice(0, 3));
+  if (!primaryRes.ok) return { status: "error" };
+  if (!primaryRes.data) return { status: "empty" };
 
+  const primary = primaryRes.data;
   let merged: ParsedWikidataMetadata = {
     imdbId: primary.imdbId ?? safeImdbId,
     rtId: primary.rtId,
@@ -126,8 +164,9 @@ async function resolveViaMediaWikiApi(
   };
 
   if ((!merged.rtId || !merged.mcId) && primary.parentQids.length > 0) {
-    const parents = await fetchWikidataEntities(primary.parentQids.slice(0, 3));
-    if (parents) {
+    const parentsRes = await fetchWikidataEntities(primary.parentQids.slice(0, 3));
+    if (parentsRes.ok && parentsRes.data) {
+      const parents = parentsRes.data;
       merged = {
         imdbId: merged.imdbId ?? parents.imdbId,
         rtId: merged.rtId ?? parents.rtId,
@@ -141,7 +180,9 @@ async function resolveViaMediaWikiApi(
     }
   }
 
-  return merged.rtId || merged.mcId || merged.imdbId ? merged : null;
+  return merged.rtId || merged.mcId || merged.imdbId
+    ? { status: "hit", metadata: merged }
+    : { status: "empty" };
 }
 
 async function resolveWikidataMetadata(
@@ -167,14 +208,15 @@ async function resolveWikidataMetadata(
   const safeImdbId =
     preResolvedImdbId && IMDB_ID_RE.test(preResolvedImdbId) ? preResolvedImdbId : null;
 
-  const apiResolved = await resolveViaMediaWikiApi(
+  const apiOutcome = await resolveViaMediaWikiApi(
     source,
     kind,
     safeNumericId,
     safeImdbId,
     preResolvedWikidataId,
   );
-  if (apiResolved) return apiResolved;
+  if (apiOutcome.status === "hit") return apiOutcome.metadata;
+  if (apiOutcome.status === "empty") return empty;
 
   const clauses: string[] = [];
   if (source === "tmdb" && safeNumericId) {
@@ -252,54 +294,53 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
  * IDs, Wikidata MediaWiki API (with SPARQL fallback), Cinemeta, OMDb (when
  * configured), and public Schema.org metadata — never requiring extra user keys.
  */
-export async function getAggregatedRatings(
-  source: string,
-  kind: string,
-  sourceId: string,
-): Promise<OmdbRatings | null> {
-  if (source !== "tmdb" && source !== "anilist") return null;
+export const getAggregatedRatings = cache(
+  async (source: string, kind: string, sourceId: string): Promise<OmdbRatings | null> => {
+    if (source !== "tmdb" && source !== "anilist") return null;
 
-  let tmdbImdbId: string | null = null;
-  let tmdbWikidataId: string | null = null;
-  if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
-    const numericId = Number.parseInt(sourceId, 10);
-    if (Number.isFinite(numericId)) {
-      const ext = await getExternalIds(numericId, kind).catch(() => ({
-        imdbId: null,
-        wikidataId: null,
-      }));
-      tmdbImdbId = ext.imdbId;
-      tmdbWikidataId = ext.wikidataId;
+    let tmdbImdbId: string | null = null;
+    let tmdbWikidataId: string | null = null;
+    if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
+      const numericId = Number.parseInt(sourceId, 10);
+      if (Number.isFinite(numericId)) {
+        const ext = await getExternalIds(numericId, kind).catch(() => ({
+          imdbId: null,
+          wikidataId: null,
+        }));
+        tmdbImdbId = ext.imdbId;
+        tmdbWikidataId = ext.wikidataId;
+      }
     }
-  }
 
-  const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
-  const imdbId = wiki.imdbId ?? tmdbImdbId;
+    const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
+    const imdbId = wiki.imdbId ?? tmdbImdbId;
 
-  const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;
-  const mcUrl = wiki.mcId ? `https://www.metacritic.com/${wiki.mcId}/` : null;
-  const imdbUrl =
-    imdbId && IMDB_ID_RE.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null;
+    const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;
+    const mcUrl = wiki.mcId ? `https://www.metacritic.com/${wiki.mcId}/` : null;
+    const imdbUrl =
+      imdbId && IMDB_ID_RE.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null;
 
-  const [omdb, cinemetaImdb, rtHtml, mcHtml] = await Promise.all([
-    imdbId ? getOmdbRatings(imdbId).catch(() => null) : Promise.resolve(null),
-    imdbId ? fetchCinemetaImdbRating(imdbId, kind) : Promise.resolve(null),
-    rtUrl ? fetchTextSafe(rtUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
-    mcUrl ? fetchTextSafe(mcUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
-  ]);
+    const [omdb, cinemetaImdb, rtHtml, mcHtml] = await Promise.all([
+      imdbId ? getOmdbRatings(imdbId).catch(() => null) : Promise.resolve(null),
+      imdbId ? fetchCinemetaImdbRating(imdbId, kind) : Promise.resolve(null),
+      rtUrl ? fetchTextSafe(rtUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+      mcUrl ? fetchTextSafe(mcUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+    ]);
 
-  const rtParsed = rtHtml ? parseRottenTomatoesHtml(rtHtml) : { critics: null, audience: null };
-  const mcParsed = mcHtml ? parseMetacriticHtml(mcHtml) : null;
+    const rtParsed = rtHtml ? parseRottenTomatoesHtml(rtHtml) : { critics: null, audience: null };
+    const mcParsed = mcHtml ? parseMetacriticHtml(mcHtml) : null;
 
-  const ratings: OmdbRatings = {
-    imdb: cinemetaImdb ?? omdb?.imdb ?? wiki.scores.imdb ?? null,
-    imdbUrl,
-    rottenTomatoes: rtParsed.critics ?? omdb?.rottenTomatoes ?? wiki.scores.rottenTomatoes ?? null,
-    rottenTomatoesAudience: rtParsed.audience ?? null,
-    rottenTomatoesUrl: rtUrl,
-    metacritic: mcParsed ?? omdb?.metacritic ?? wiki.scores.metacritic ?? null,
-    metacriticUrl: mcUrl,
-  };
+    const ratings: OmdbRatings = {
+      imdb: cinemetaImdb ?? omdb?.imdb ?? wiki.scores.imdb ?? null,
+      imdbUrl,
+      rottenTomatoes:
+        rtParsed.critics ?? omdb?.rottenTomatoes ?? wiki.scores.rottenTomatoes ?? null,
+      rottenTomatoesAudience: rtParsed.audience ?? null,
+      rottenTomatoesUrl: rtUrl,
+      metacritic: mcParsed ?? omdb?.metacritic ?? wiki.scores.metacritic ?? null,
+      metacriticUrl: mcUrl,
+    };
 
-  return hasAnyExternalRating(ratings) ? ratings : null;
-}
+    return hasAnyExternalRating(ratings) ? ratings : null;
+  },
+);

@@ -3,7 +3,9 @@ import {
   addDaysToIsoDate,
   bogotaDateKey,
   bucketScheduleItems,
+  computeAiringWindowUnix,
   formatFuzzyStartDate,
+  mapWithConcurrency,
 } from "@/features/schedule/transform";
 import type { ScheduleItem } from "@/features/schedule/types";
 
@@ -21,6 +23,41 @@ describe("schedule date helpers", () => {
   it("formats fuzzy AniList start dates when year, month, and day exist", () => {
     expect(formatFuzzyStartDate({ year: 2027, month: 4, day: 5 })).toBe("2027-04-05");
     expect(formatFuzzyStartDate({ year: 2027, month: 4, day: null })).toBeNull();
+  });
+
+  it("buckets airing query unix timestamps to fixed 30-minute cache windows", () => {
+    const a = computeAiringWindowUnix(new Date("2026-12-07T14:02:11Z"), 1800);
+    const b = computeAiringWindowUnix(new Date("2026-12-07T14:28:59Z"), 1800);
+    const next = computeAiringWindowUnix(new Date("2026-12-07T14:31:00Z"), 1800);
+
+    expect(a).toEqual(b);
+    expect(a.toUnix - a.fromUnix).toBe(7 * 86400);
+    expect(next.fromUnix - a.fromUnix).toBe(1800);
+  });
+});
+
+describe("mapWithConcurrency", () => {
+  it("caps in-flight workers at limit while preserving input order", async () => {
+    let active = 0;
+    let peakActive = 0;
+    const inputs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+    const out = await mapWithConcurrency(inputs, 3, async (item) => {
+      active += 1;
+      peakActive = Math.max(peakActive, active);
+      await new Promise((resolve) => setTimeout(resolve, (10 - item) * 2));
+      active -= 1;
+      return item * 2;
+    });
+
+    expect(peakActive).toBeLessThanOrEqual(3);
+    expect(peakActive).toBeGreaterThan(1);
+    expect(out).toEqual(inputs.map((x) => x * 2));
+  });
+
+  it("returns empty array immediately when input is empty", async () => {
+    const out = await mapWithConcurrency([], 4, async (x) => x);
+    expect(out).toEqual([]);
   });
 });
 

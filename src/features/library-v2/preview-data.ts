@@ -124,16 +124,15 @@ export async function loadTitlePreview(
   kind: string,
   sourceId: string,
 ): Promise<TitlePreview | null> {
-  const base = await loadBase(source, kind, sourceId);
-  if (!base) return null;
-
-  const [trailer, airing, ratings, providers, nextEpisode] = await Promise.all([
+  const [base, trailer, airing, ratings, providers, nextEpisode] = await Promise.all([
+    loadBase(source, kind, sourceId),
     fetchTrailer(source, kind, sourceId),
     fetchAiring(source, kind, sourceId),
     fetchTitleRatings(source, kind, sourceId),
     fetchProviders(source, kind, sourceId),
     fetchNextEpisode(source, kind, sourceId),
   ]);
+  if (!base) return null;
 
   return { ...base, trailer, airing, ratings, providers, nextEpisode };
 }

@@ -6,6 +6,7 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   experimental: {
+    optimizePackageImports: ["lucide-react", "@icons-pack/react-simple-icons", "date-fns"],
     serverActions: {
       // Library imports post the whole JSON export to a server action; the
       // 1 MB default rejects medium-sized libraries. The client re-serializes
@@ -14,6 +15,7 @@ const nextConfig: NextConfig = {
     },
   },
   images: {
+    formats: ["image/avif", "image/webp"],
     remotePatterns: [
       {
         protocol: "https",

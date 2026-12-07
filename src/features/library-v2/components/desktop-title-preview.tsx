@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
-import { TitleCreditsSection } from "@/features/credits";
+import { TitleCreditsSection, TitleCreditsSkeleton } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
@@ -293,7 +293,7 @@ export async function DesktopTitlePreview({
             </p>
           </section>
 
-          <Suspense fallback={null}>
+          <Suspense fallback={<TitleCreditsSkeleton />}>
             <TitleCreditsSection
               source={preview.source}
               kind={preview.kind}

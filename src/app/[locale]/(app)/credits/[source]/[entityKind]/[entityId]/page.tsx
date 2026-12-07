@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   CreditEntityView,
@@ -15,6 +16,24 @@ type CreditPageProps = {
     entityId: string;
   }>;
 };
+
+export async function generateMetadata({ params }: CreditPageProps): Promise<Metadata> {
+  const rawParams = await params;
+  const parsed = creditRouteParamsSchema.safeParse(rawParams);
+  if (!parsed.success) return {};
+
+  const detail = await getCreditEntityDetail(
+    parsed.data.source,
+    parsed.data.entityKind,
+    parsed.data.entityId,
+  );
+  if (!detail) return {};
+
+  return {
+    title: detail.name,
+    description: detail.description ?? undefined,
+  };
+}
 
 export default async function CreditEntityPage({ params }: CreditPageProps) {
   await loadingDemoDelay();

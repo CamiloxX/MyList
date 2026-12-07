@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getAggregatedRatings } from "@/lib/ratings/aggregator";
 import {
   hasAnyExternalRating,
   parseMetacriticHtml,
@@ -167,5 +168,108 @@ describe("hasAnyExternalRating", () => {
         metacritic: null,
       }),
     ).toBe(true);
+  });
+});
+
+describe("getAggregatedRatings", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resolves anime stored under MAL ID via P4086|P8729 without hitting SPARQL", async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+
+      if (url.includes("action=query") && url.includes("list=search")) {
+        return new Response(JSON.stringify({ query: { search: [{ title: "Q130377145" }] } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("action=wbgetentities")) {
+        return new Response(
+          JSON.stringify({
+            entities: {
+              Q130377145: {
+                claims: {
+                  P345: [{ rank: "normal", mainsnak: { datavalue: { value: "tt29247640" } } }],
+                  P1258: [
+                    {
+                      rank: "normal",
+                      mainsnak: { datavalue: { value: "tv/frieren_beyond_journeys_end" } },
+                    },
+                  ],
+                  P1712: [
+                    {
+                      rank: "normal",
+                      mainsnak: { datavalue: { value: "tv/frieren-beyond-journeys-end" } },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("v3-cinemeta.strem.io")) {
+        return new Response(JSON.stringify({ meta: { imdbRating: "8.9" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("rottentomatoes.com")) {
+        return new Response(
+          `<script id="scoreDetails" type="application/json">{"criticsScore":{"scorePercent":"100%"},"audienceScore":{"scorePercent":"97%"}}</script>`,
+          { status: 200, headers: { "Content-Type": "text/html" } },
+        );
+      }
+      if (url.includes("metacritic.com")) {
+        return new Response(
+          `<script type="application/ld+json">{"@type":"TVSeries","aggregateRating":{"ratingValue":87}}</script>`,
+          { status: 200, headers: { "Content-Type": "text/html" } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+
+    const ratings = await getAggregatedRatings("anilist", "anime", "52991");
+
+    expect(ratings).toEqual({
+      imdb: "8.9",
+      imdbUrl: "https://www.imdb.com/title/tt29247640/",
+      rottenTomatoes: "100",
+      rottenTomatoesAudience: "97",
+      rottenTomatoesUrl: "https://www.rottentomatoes.com/tv/frieren_beyond_journeys_end",
+      metacritic: "87",
+      metacriticUrl: "https://www.metacritic.com/tv/frieren-beyond-journeys-end/",
+    });
+    expect(
+      calledUrls.some(
+        (u) =>
+          u.includes("www.wikidata.org/w/api.php") &&
+          decodeURIComponent(u).includes("haswbstatement:P4086=52991|P8729=52991"),
+      ),
+    ).toBe(true);
+    expect(calledUrls.some((u) => u.includes("query.wikidata.org/sparql"))).toBe(false);
+  });
+
+  it("skips SPARQL fallback immediately when MediaWiki search returns clean empty results", async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      calledUrls.push(String(input));
+      return new Response(JSON.stringify({ query: { search: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const ratings = await getAggregatedRatings("anilist", "anime", "99999999");
+
+    expect(ratings).toBeNull();
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls.some((u) => u.includes("query.wikidata.org/sparql"))).toBe(false);
   });
 });

@@ -1,8 +1,17 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import type { AiringStatus } from "@/lib/airing-status";
 import { tmdbFetch } from "./client";
+
+const fetchTmdbTvDaily = cache((id: string) =>
+  tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 }),
+);
+
+const fetchTmdbTvHourly = cache((id: string) =>
+  tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 3600 }),
+);
 
 const tmdbSeasonSchema = z.object({
   id: z.number(),
@@ -35,7 +44,7 @@ const tmdbTvDetailSchema = z.object({
  */
 export async function getTmdbTvSeasons(id: string): Promise<TmdbSeason[] | null> {
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 });
+    const raw = await fetchTmdbTvDaily(id);
     const parsed = tmdbTvDetailSchema.parse(raw);
     return parsed.seasons.filter((s) => s.season_number > 0);
   } catch (error) {
@@ -53,7 +62,7 @@ export async function getTmdbTvSummary(
   id: string,
 ): Promise<{ name: string; seasons: TmdbSeason[] } | null> {
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 });
+    const raw = await fetchTmdbTvDaily(id);
     const parsed = tmdbTvDetailSchema.parse(raw);
     return { name: parsed.name, seasons: parsed.seasons.filter((s) => s.season_number > 0) };
   } catch (error) {
@@ -93,7 +102,7 @@ export type TmdbEpisode = {
  */
 export async function getTmdbTvLastEpisode(id: string): Promise<TmdbEpisode | null> {
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 3600 });
+    const raw = await fetchTmdbTvHourly(id);
     const parsed = tmdbTvAiringSchema.parse(raw);
     const ep = parsed.last_episode_to_air;
     if (!ep) return null;
@@ -125,7 +134,7 @@ const tmdbTvStatusSchema = z.object({
  */
 export async function getTmdbTvAiringStatus(id: string): Promise<AiringStatus> {
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 3600 });
+    const raw = await fetchTmdbTvHourly(id);
     const parsed = tmdbTvStatusSchema.parse(raw);
     if (parsed.next_episode_to_air) return "airing";
     const status = (parsed.status ?? "").toLowerCase();
@@ -148,7 +157,7 @@ export async function getTmdbTvAiringStatus(id: string): Promise<AiringStatus> {
  */
 export async function getTmdbTvNextEpisode(id: string): Promise<TmdbEpisode | null> {
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 3600 });
+    const raw = await fetchTmdbTvHourly(id);
     const parsed = tmdbTvStatusSchema.parse(raw);
     const ep = parsed.next_episode_to_air;
     if (!ep) return null;

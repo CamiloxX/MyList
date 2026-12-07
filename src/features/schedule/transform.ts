@@ -91,3 +91,47 @@ export function bucketScheduleItems(
 
   return { weekDays, upcomingLater };
 }
+
+/**
+ * Aligns the AniList airing-schedule query window (`fromUnix`, `toUnix`) to a
+ * fixed time bucket (default 30 min) so GraphQL request variables stay stable
+ * across requests and hit Next.js Data Cache.
+ */
+export function computeAiringWindowUnix(
+  now: Date,
+  bucketSeconds = 1800,
+): { fromUnix: number; toUnix: number } {
+  const safeBucket = Math.max(60, Math.floor(bucketSeconds));
+  const nowSec = Math.floor(now.getTime() / 1000);
+  const bucketedNow = Math.floor(nowSec / safeBucket) * safeBucket;
+  const fromUnix = bucketedNow - 3600;
+  return { fromUnix, toUnix: fromUnix + 7 * 86400 };
+}
+
+/**
+ * Maps `items` through an async `worker` with at most `limit` operations in
+ * flight concurrently, preserving input index ordering in the returned array.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: ReadonlyArray<T>,
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const concurrency = Math.max(1, Math.min(Math.floor(limit), items.length));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function runWorker() {
+    while (nextIndex < items.length) {
+      const current = nextIndex;
+      nextIndex += 1;
+      const item = items[current];
+      if (item === undefined) continue;
+      results[current] = await worker(item, current);
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+  return results;
+}

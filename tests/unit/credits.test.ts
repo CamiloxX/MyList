@@ -5,6 +5,7 @@ import {
   normalizeAnilistTitleCredits,
   normalizeTmdbMovieCredits,
   normalizeTmdbTvCredits,
+  selectTopWorksPreservingLibrary,
 } from "@/features/credits/transform";
 import type { FilmographyWork } from "@/features/credits/types";
 
@@ -202,5 +203,44 @@ describe("cleanAnilistBio", () => {
     expect(cleanAnilistBio("[Twitter](https://x.com/test)<br>__Actor__ de voz")).toBe(
       "Twitter\nActor de voz",
     );
+  });
+});
+
+describe("selectTopWorksPreservingLibrary", () => {
+  it("preserves user-saved works ranked below the top-48 popularity slice", () => {
+    const allWorks: FilmographyWork[] = Array.from({ length: 55 }, (_, i) => {
+      const rank = i + 1;
+      return {
+        key: `tmdb:movie:${rank}`,
+        source: "tmdb",
+        kind: "movie",
+        sourceId: String(rank),
+        title: `Work ${rank}`,
+        year: 2020,
+        posterUrl: null,
+        role: null,
+        score: "7.5",
+        popularityWeight: (56 - rank) * 10,
+        libraryItem: null,
+        href: `/library/title/tmdb/movie/${rank}`,
+      };
+    });
+
+    const result = selectTopWorksPreservingLibrary(
+      allWorks,
+      [
+        { id: "uuid-53", source: "tmdb", source_id: "53", kind: "movie", status: "watched" },
+        { id: "uuid-2", source: "tmdb", source_id: "2", kind: "movie", status: "watching" },
+      ],
+      48,
+    );
+
+    expect(result.works).toHaveLength(48);
+    expect(result.works[0]?.key).toBe("tmdb:movie:1");
+    expect(result.works.some((w) => w.sourceId === "53" && w.href === "/library/uuid-53")).toBe(
+      true,
+    );
+    expect(result.watchedCount).toBe(1);
+    expect(result.inLibraryCount).toBe(2);
   });
 });

@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { getTitleBadges } from "@/features/badges/queries";
-import { TitleCreditsSection } from "@/features/credits";
+import { TitleCreditsSection, TitleCreditsSkeleton } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
@@ -261,7 +261,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
 
       <TitleBadgesCard badges={titleBadges} />
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<TitleCreditsSkeleton />}>
         <TitleCreditsSection source={item.source} kind={item.kind} sourceId={item.source_id} />
       </Suspense>
 

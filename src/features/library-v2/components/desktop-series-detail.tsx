@@ -12,7 +12,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
-import { TitleCreditsSection } from "@/features/credits";
+import { TitleCreditsSection, TitleCreditsSkeleton } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
@@ -68,13 +68,15 @@ export async function DesktopSeriesDetail({
     titleBadges,
   } = data;
 
-  const t = await getTranslations();
-  const format = await getFormatter();
+  const [t, format, genreNames, backdropUrl] = await Promise.all([
+    getTranslations(),
+    getFormatter(),
+    resolveGenreNames(item),
+    getBackdropUrl(item),
+  ]);
   const synopsis = getSynopsis(item);
   const score = getSourceScore(item);
   const hasExternalRatings = hasAnyExternalRating(ratings);
-  const genreNames = await resolveGenreNames(item);
-  const backdropUrl = await getBackdropUrl(item);
 
   const isSeries = item.kind === "tv" || item.kind === "anime";
   const watchedEpisodes = item.episodes_watched ?? 0;
@@ -303,7 +305,7 @@ export async function DesktopSeriesDetail({
             </p>
           </section>
 
-          <Suspense fallback={null}>
+          <Suspense fallback={<TitleCreditsSkeleton />}>
             <TitleCreditsSection source={item.source} kind={item.kind} sourceId={item.source_id} />
           </Suspense>
 

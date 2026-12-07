@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { tmdbImage } from "@/lib/tmdb/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { tmdbFetch, tmdbImage } from "@/lib/tmdb/client";
 import { type TmdbSearchResult, tmdbOriginalTitle, tmdbTitle, tmdbYear } from "@/lib/tmdb/search";
 
 const movie: TmdbSearchResult = {
@@ -72,5 +72,41 @@ describe("tmdb.tmdbYear", () => {
 
   it("returns null when the date is missing", () => {
     expect(tmdbYear(incompleteMovie)).toBeNull();
+  });
+});
+
+describe("tmdb.tmdbFetch", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("rejects paths that escape the TMDB /3/ prefix without calling fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await expect(tmdbFetch("/../evil")).rejects.toThrow("Invalid TMDB request path");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("sends api_key, language, extra query params, and an AbortSignal timeout", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: 550 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const data = await tmdbFetch<{ id: number }>("/movie/550", {
+      query: { append_to_response: "credits" },
+      timeoutMs: 4000,
+    });
+
+    expect(data).toEqual({ id: 550 });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [rawUrl, init] = fetchSpy.mock.calls[0] ?? [];
+    const parsedUrl = new URL(String(rawUrl));
+    expect(parsedUrl.pathname).toBe("/3/movie/550");
+    expect(parsedUrl.searchParams.get("api_key")).toBe("test-tmdb-key");
+    expect(parsedUrl.searchParams.get("language")).toBe("es-ES");
+    expect(parsedUrl.searchParams.get("append_to_response")).toBe("credits");
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 });

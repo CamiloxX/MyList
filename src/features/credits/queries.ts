@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { anilistQuery } from "@/lib/anilist/client";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbFetch } from "@/lib/tmdb/client";
@@ -15,12 +16,12 @@ import {
   tmdbTvWithCreditsSchema,
 } from "./schemas";
 import {
-  attachLibraryMatchesToWorks,
   cleanAnilistBio,
   type MinimalLibraryRow,
   normalizeAnilistTitleCredits,
   normalizeTmdbMovieCredits,
   normalizeTmdbTvCredits,
+  selectTopWorksPreservingLibrary,
 } from "./transform";
 import type {
   CreditEntityDetail,
@@ -191,60 +192,58 @@ function cleanTmdbBio(raw: string | null | undefined): string | null {
  * TMDB movie/TV show or AniList anime. Cached for 24h; returns null on failure
  * or when no credit items exist so detail pages render cleanly without it.
  */
-export async function getTitleCredits(
-  source: string,
-  kind: string,
-  sourceId: string,
-): Promise<TitleCredits | null> {
-  const idNum = Number.parseInt(sourceId, 10);
-  if (!Number.isFinite(idNum) || idNum <= 0) return null;
+export const getTitleCredits = cache(
+  async (source: string, kind: string, sourceId: string): Promise<TitleCredits | null> => {
+    const idNum = Number.parseInt(sourceId, 10);
+    if (!Number.isFinite(idNum) || idNum <= 0) return null;
 
-  try {
-    let result: TitleCredits | null = null;
+    try {
+      let result: TitleCredits | null = null;
 
-    if (source === "tmdb" && kind === "movie") {
-      const raw = await tmdbFetch<unknown>(`/movie/${idNum}`, {
-        query: { append_to_response: "credits" },
-        revalidate: 86400,
-      });
-      const parsed = tmdbMovieWithCreditsSchema.safeParse(raw);
-      if (parsed.success) {
-        result = normalizeTmdbMovieCredits(parsed.data);
+      if (source === "tmdb" && kind === "movie") {
+        const raw = await tmdbFetch<unknown>(`/movie/${idNum}`, {
+          query: { append_to_response: "credits" },
+          revalidate: 86400,
+        });
+        const parsed = tmdbMovieWithCreditsSchema.safeParse(raw);
+        if (parsed.success) {
+          result = normalizeTmdbMovieCredits(parsed.data);
+        }
+      } else if (source === "tmdb" && kind === "tv") {
+        const raw = await tmdbFetch<unknown>(`/tv/${idNum}`, {
+          query: { append_to_response: "aggregate_credits,credits" },
+          revalidate: 86400,
+        });
+        const parsed = tmdbTvWithCreditsSchema.safeParse(raw);
+        if (parsed.success) {
+          result = normalizeTmdbTvCredits(parsed.data);
+        }
+      } else if (source === "anilist" && kind === "anime") {
+        const raw = await anilistQuery<unknown>(
+          ANILIST_TITLE_CREDITS_QUERY,
+          { id: idNum },
+          { revalidate: 86400 },
+        );
+        const parsed = anilistDualCreditsResponseSchema.safeParse(raw);
+        const node = parsed.success
+          ? (parsed.data.byMal?.media[0] ?? parsed.data.byAl?.media[0] ?? null)
+          : null;
+        if (node) {
+          result = normalizeAnilistTitleCredits(node);
+        }
       }
-    } else if (source === "tmdb" && kind === "tv") {
-      const raw = await tmdbFetch<unknown>(`/tv/${idNum}`, {
-        query: { append_to_response: "aggregate_credits,credits" },
-        revalidate: 86400,
-      });
-      const parsed = tmdbTvWithCreditsSchema.safeParse(raw);
-      if (parsed.success) {
-        result = normalizeTmdbTvCredits(parsed.data);
-      }
-    } else if (source === "anilist" && kind === "anime") {
-      const raw = await anilistQuery<unknown>(
-        ANILIST_TITLE_CREDITS_QUERY,
-        { id: idNum },
-        { revalidate: 86400 },
-      );
-      const parsed = anilistDualCreditsResponseSchema.safeParse(raw);
-      const node = parsed.success
-        ? (parsed.data.byMal?.media[0] ?? parsed.data.byAl?.media[0] ?? null)
-        : null;
-      if (node) {
-        result = normalizeAnilistTitleCredits(node);
-      }
-    }
 
-    if (!result) return null;
-    if (result.creators.length === 0 && result.studios.length === 0 && result.cast.length === 0) {
+      if (!result) return null;
+      if (result.creators.length === 0 && result.studios.length === 0 && result.cast.length === 0) {
+        return null;
+      }
+      return result;
+    } catch (error) {
+      console.warn("[credits] failed loading title credits:", error);
       return null;
     }
-    return result;
-  } catch (error) {
-    console.warn("[credits] failed loading title credits:", error);
-    return null;
-  }
-}
+  },
+);
 
 async function fetchUserLibraryRows(): Promise<MinimalLibraryRow[]> {
   try {
@@ -266,10 +265,13 @@ async function fetchUserLibraryRows(): Promise<MinimalLibraryRow[]> {
 }
 
 async function loadTmdbPersonDetail(entityId: string): Promise<CreditEntityDetail | null> {
-  const raw = await tmdbFetch<unknown>(`/person/${entityId}`, {
-    query: { append_to_response: "combined_credits" },
-    revalidate: 86400,
-  });
+  const [raw, libraryRows] = await Promise.all([
+    tmdbFetch<unknown>(`/person/${entityId}`, {
+      query: { append_to_response: "combined_credits" },
+      revalidate: 86400,
+    }),
+    fetchUserLibraryRows(),
+  ]);
   const parsed = tmdbPersonDetailSchema.safeParse(raw);
   if (!parsed.success) return null;
 
@@ -338,15 +340,15 @@ async function loadTmdbPersonDetail(entityId: string): Promise<CreditEntityDetai
   const allWorks = [...byWorkKey.values()];
   const scriptedWorks = allWorks.filter((w) => !w.isSelfCameo);
   const pool = scriptedWorks.length >= 6 ? scriptedWorks : allWorks;
-  const sorted = pool
-    .sort((a, b) => b.popularityWeight - a.popularityWeight)
-    .slice(0, 48)
-    .map(
-      ({ roles: _roles, isSelfCameo: _self, voteCount: _votes, ...work }): FilmographyWork => work,
-    );
+  const candidates = pool.map(
+    ({ roles: _roles, isSelfCameo: _self, voteCount: _votes, ...work }): FilmographyWork => work,
+  );
 
-  const libraryRows = await fetchUserLibraryRows();
-  const { works, watchedCount, inLibraryCount } = attachLibraryMatchesToWorks(sorted, libraryRows);
+  const { works, watchedCount, inLibraryCount } = selectTopWorksPreservingLibrary(
+    candidates,
+    libraryRows,
+    48,
+  );
 
   const subtitleParts = [p.known_for_department?.trim(), p.place_of_birth?.trim()].filter(
     (part): part is string => Boolean(part),
@@ -378,7 +380,7 @@ async function loadTmdbCompanyOrNetworkDetail(
   const filterQuery =
     entityKind === "company" ? { with_companies: numericId } : { with_networks: numericId };
 
-  const [metaRaw, moviesRaw, tvRaw] = await Promise.all([
+  const [metaRaw, moviesRaw, tvRaw, libraryRows] = await Promise.all([
     tmdbFetch<unknown>(`/${entityKind}/${numericId}`, { revalidate: 86400 }),
     entityKind === "company"
       ? tmdbFetch<unknown>("/discover/movie", {
@@ -390,6 +392,7 @@ async function loadTmdbCompanyOrNetworkDetail(
       query: { include_adult: "false", sort_by: "popularity.desc", ...filterQuery },
       revalidate: 86400,
     }).catch(() => null),
+    fetchUserLibraryRows(),
   ]);
 
   const parsedMeta = tmdbCompanyOrNetworkSchema.safeParse(metaRaw);
@@ -432,10 +435,11 @@ async function loadTmdbCompanyOrNetworkDetail(
     });
   }
 
-  const deduped = combined.sort((a, b) => b.popularityWeight - a.popularityWeight).slice(0, 48);
-
-  const libraryRows = await fetchUserLibraryRows();
-  const { works, watchedCount, inLibraryCount } = attachLibraryMatchesToWorks(deduped, libraryRows);
+  const { works, watchedCount, inLibraryCount } = selectTopWorksPreservingLibrary(
+    combined,
+    libraryRows,
+    48,
+  );
 
   const meta = parsedMeta.data;
   const subtitleParts = [meta.headquarters?.trim(), meta.origin_country?.trim()].filter(
@@ -462,11 +466,10 @@ async function loadAnilistPersonDetail(entityId: string): Promise<CreditEntityDe
   const idNum = Number.parseInt(entityId, 10);
   if (!Number.isFinite(idNum) || idNum <= 0) return null;
 
-  const raw = await anilistQuery<unknown>(
-    ANILIST_STAFF_DETAIL_QUERY,
-    { id: idNum },
-    { revalidate: 86400 },
-  );
+  const [raw, libraryRows] = await Promise.all([
+    anilistQuery<unknown>(ANILIST_STAFF_DETAIL_QUERY, { id: idNum }, { revalidate: 86400 }),
+    fetchUserLibraryRows(),
+  ]);
   const parsed = anilistStaffDetailResponseSchema.safeParse(raw);
   const staff = parsed.success ? parsed.data.Staff : null;
   if (!staff) return null;
@@ -535,13 +538,12 @@ async function loadAnilistPersonDetail(entityId: string): Promise<CreditEntityDe
     registerNode(edge.node, roleText);
   }
 
-  const sorted = [...byKey.values()]
-    .sort((a, b) => b.popularityWeight - a.popularityWeight)
-    .slice(0, 48)
-    .map(({ roles: _roles, ...work }): FilmographyWork => work);
-
-  const libraryRows = await fetchUserLibraryRows();
-  const { works, watchedCount, inLibraryCount } = attachLibraryMatchesToWorks(sorted, libraryRows);
+  const candidates = [...byKey.values()].map(({ roles: _roles, ...work }): FilmographyWork => work);
+  const { works, watchedCount, inLibraryCount } = selectTopWorksPreservingLibrary(
+    candidates,
+    libraryRows,
+    48,
+  );
 
   const displayName = staff.name?.full?.trim() || `#${staff.id}`;
   const occupations = (staff.primaryOccupations ?? []).filter((o) => o.trim().length > 0);
@@ -566,11 +568,10 @@ async function loadAnilistStudioDetail(entityId: string): Promise<CreditEntityDe
   const idNum = Number.parseInt(entityId, 10);
   if (!Number.isFinite(idNum) || idNum <= 0) return null;
 
-  const raw = await anilistQuery<unknown>(
-    ANILIST_STUDIO_DETAIL_QUERY,
-    { id: idNum },
-    { revalidate: 86400 },
-  );
+  const [raw, libraryRows] = await Promise.all([
+    anilistQuery<unknown>(ANILIST_STUDIO_DETAIL_QUERY, { id: idNum }, { revalidate: 86400 }),
+    fetchUserLibraryRows(),
+  ]);
   const parsed = anilistStudioDetailResponseSchema.safeParse(raw);
   const studio = parsed.success ? parsed.data.Studio : null;
   if (!studio) return null;
@@ -606,9 +607,11 @@ async function loadAnilistStudioDetail(entityId: string): Promise<CreditEntityDe
     });
   }
 
-  const sorted = collected.sort((a, b) => b.popularityWeight - a.popularityWeight).slice(0, 48);
-  const libraryRows = await fetchUserLibraryRows();
-  const { works, watchedCount, inLibraryCount } = attachLibraryMatchesToWorks(sorted, libraryRows);
+  const { works, watchedCount, inLibraryCount } = selectTopWorksPreservingLibrary(
+    collected,
+    libraryRows,
+    48,
+  );
 
   return {
     source: "anilist",
@@ -630,27 +633,29 @@ async function loadAnilistStudioDetail(entityId: string): Promise<CreditEntityDe
  * Loads full profile/studio metadata + deduplicated filmography cross-referenced
  * against the signed-in user's library items.
  */
-export async function getCreditEntityDetail(
-  source: CreditSource,
-  entityKind: CreditEntityKind,
-  entityId: string,
-): Promise<CreditEntityDetail | null> {
-  try {
-    if (source === "tmdb" && entityKind === "person") {
-      return await loadTmdbPersonDetail(entityId);
+export const getCreditEntityDetail = cache(
+  async (
+    source: CreditSource,
+    entityKind: CreditEntityKind,
+    entityId: string,
+  ): Promise<CreditEntityDetail | null> => {
+    try {
+      if (source === "tmdb" && entityKind === "person") {
+        return await loadTmdbPersonDetail(entityId);
+      }
+      if (source === "tmdb" && (entityKind === "company" || entityKind === "network")) {
+        return await loadTmdbCompanyOrNetworkDetail(entityKind, entityId);
+      }
+      if (source === "anilist" && entityKind === "person") {
+        return await loadAnilistPersonDetail(entityId);
+      }
+      if (source === "anilist" && entityKind === "studio") {
+        return await loadAnilistStudioDetail(entityId);
+      }
+      return null;
+    } catch (error) {
+      console.warn("[credits] failed loading entity detail:", error);
+      return null;
     }
-    if (source === "tmdb" && (entityKind === "company" || entityKind === "network")) {
-      return await loadTmdbCompanyOrNetworkDetail(entityKind, entityId);
-    }
-    if (source === "anilist" && entityKind === "person") {
-      return await loadAnilistPersonDetail(entityId);
-    }
-    if (source === "anilist" && entityKind === "studio") {
-      return await loadAnilistStudioDetail(entityId);
-    }
-    return null;
-  } catch (error) {
-    console.warn("[credits] failed loading entity detail:", error);
-    return null;
-  }
-}
+  },
+);

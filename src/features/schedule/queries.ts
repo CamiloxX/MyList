@@ -1,23 +1,27 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import { anilistQuery } from "@/lib/anilist/client";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbFetch } from "@/lib/tmdb/client";
 import { tmdbImage } from "@/lib/tmdb/images";
 import { tmdbDiscoverTvResponseSchema } from "@/lib/tmdb/schemas";
-import { getTmdbTvNextEpisode } from "@/lib/tmdb/tv";
+import { getTmdbTvNextEpisode, type TmdbEpisode } from "@/lib/tmdb/tv";
 import {
   addDaysToIsoDate,
   bogotaDateKey,
   bucketScheduleItems,
+  computeAiringWindowUnix,
   formatFuzzyStartDate,
+  mapWithConcurrency,
 } from "./transform";
 import type { ScheduleItem, WeeklyScheduleData } from "./types";
 
 const MAX_TMDB_LIBRARY_LOOKUPS = 30;
 const MAX_ANILIST_LIBRARY_LOOKUPS = 50;
 const MAX_DISCOVER_TMDB = 10;
+const TMDB_CONCURRENCY = 6;
 
 const anilistBatchMediaSchema = z.object({
   id: z.number(),
@@ -147,74 +151,123 @@ function extractMovieReleaseDate(rawMetadata: unknown): string | null {
  * anime episodes, and unreleased watchlist movies) plus a curated section of
  * currently airing series and anime releasing episodes this week.
  */
-export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
+export const getWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
   const now = new Date();
   const todayKey = bogotaDateKey(now);
   const weekEndKey = addDaysToIsoDate(todayKey, 6);
+  const { fromUnix, toUnix } = computeAiringWindowUnix(now, 1800);
 
-  const supabase = await createClient();
-  const { data: rows } = await supabase
-    .from("media_items")
-    .select("id, source, source_id, kind, title, poster_url, status, raw_metadata");
+  // Deduplicate concurrent TMDB /tv/:id calls between personal TV & On-The-Air branches.
+  const episodeMemo = new Map<string, Promise<TmdbEpisode | null>>();
+  const getNextEpisodeOnce = (tvId: string): Promise<TmdbEpisode | null> => {
+    const existing = episodeMemo.get(tvId);
+    if (existing) return existing;
+    const promise = getTmdbTvNextEpisode(tvId).catch(() => null);
+    episodeMemo.set(tvId, promise);
+    return promise;
+  };
 
-  const libraryRows = rows ?? [];
+  const loadPersonalBranch = async () => {
+    const supabase = await createClient();
+    // Split lightweight library scan from pending-movie raw_metadata so large
+    // user libraries never ship megabytes of JSONB metadata over the wire.
+    const [{ data: rows }, { data: pendingMovieRows }] = await Promise.all([
+      supabase.from("media_items").select("id, source, source_id, kind, title, poster_url, status"),
+      supabase
+        .from("media_items")
+        .select("id, raw_metadata")
+        .eq("source", "tmdb")
+        .eq("kind", "movie")
+        .eq("status", "pending"),
+    ]);
+
+    const libraryRows = rows ?? [];
+    const pendingMovieMetaById = new Map<string, unknown>();
+    for (const row of pendingMovieRows ?? []) {
+      pendingMovieMetaById.set(row.id, row.raw_metadata);
+    }
+
+    const activeRows = libraryRows.filter((r) => r.status === "watching" || r.status === "pending");
+    const activeTvRows = activeRows
+      .filter((r) => r.source === "tmdb" && r.kind === "tv")
+      .slice(0, MAX_TMDB_LIBRARY_LOOKUPS);
+    const activeMovieRows = activeRows.filter(
+      (r) => r.source === "tmdb" && r.kind === "movie" && r.status === "pending",
+    );
+    const activeAnimeRows = activeRows
+      .filter((r) => r.source === "anilist" && r.kind === "anime")
+      .slice(0, MAX_ANILIST_LIBRARY_LOOKUPS);
+
+    const animeIds = activeAnimeRows
+      .map((r) => Number.parseInt(r.source_id, 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+
+    const [tvEpisodes, anilistBatchRaw] = await Promise.all([
+      mapWithConcurrency(activeTvRows, TMDB_CONCURRENCY, async (row) => ({
+        row,
+        ep: await getNextEpisodeOnce(row.source_id),
+      })),
+      animeIds.length > 0
+        ? anilistQuery<unknown>(
+            ANILIST_BATCH_SCHEDULE_QUERY,
+            { ids: animeIds },
+            { revalidate: 1800 },
+          ).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      libraryRows,
+      pendingMovieMetaById,
+      activeMovieRows,
+      activeAnimeRows,
+      tvEpisodes,
+      anilistBatchRaw,
+    };
+  };
+
+  const loadTmdbOnAirBranch = async () => {
+    const raw = await tmdbFetch<unknown>("/tv/on_the_air", {
+      query: { page: 1 },
+      revalidate: 3600,
+    }).catch(() => null);
+    const parsed = raw ? tmdbDiscoverTvResponseSchema.safeParse(raw) : null;
+    if (!parsed?.success) return [];
+
+    // Fetch a few extra candidates so deduplicating against personal TV rows
+    // still leaves up to MAX_DISCOVER_TMDB fresh series without waiting for Supabase.
+    const candidates = parsed.data.results.slice(0, MAX_DISCOVER_TMDB + 4);
+    return mapWithConcurrency(candidates, TMDB_CONCURRENCY, async (tv) => ({
+      tv,
+      ep: await getNextEpisodeOnce(String(tv.id)),
+    }));
+  };
+
+  const [personal, anilistDiscoverRaw, resolvedOnAir] = await Promise.all([
+    loadPersonalBranch(),
+    anilistQuery<unknown>(
+      ANILIST_DISCOVER_AIRING_QUERY,
+      { from: fromUnix, to: toUnix },
+      { revalidate: 1800 },
+    ).catch(() => null),
+    loadTmdbOnAirBranch(),
+  ]);
+
   const allLibraryByKey = new Map<
     string,
     { id: string; status: "watching" | "watched" | "pending" | "dropped" }
   >();
-  for (const row of libraryRows) {
+  for (const row of personal.libraryRows) {
     allLibraryByKey.set(`${row.source}:${row.kind}:${row.source_id}`, {
       id: row.id,
       status: row.status,
     });
   }
 
-  const activeRows = libraryRows.filter((r) => r.status === "watching" || r.status === "pending");
-  const activeTvRows = activeRows
-    .filter((r) => r.source === "tmdb" && r.kind === "tv")
-    .slice(0, MAX_TMDB_LIBRARY_LOOKUPS);
-  const activeMovieRows = activeRows.filter(
-    (r) => r.source === "tmdb" && r.kind === "movie" && r.status === "pending",
-  );
-  const activeAnimeRows = activeRows
-    .filter((r) => r.source === "anilist" && r.kind === "anime")
-    .slice(0, MAX_ANILIST_LIBRARY_LOOKUPS);
-
-  const animeIds = activeAnimeRows
-    .map((r) => Number.parseInt(r.source_id, 10))
-    .filter((n) => Number.isFinite(n) && n > 0);
-
-  const fromUnix = Math.floor(now.getTime() / 1000) - 3600;
-  const toUnix = fromUnix + 7 * 86400;
-
-  const [tvEpisodes, anilistBatchRaw, anilistDiscoverRaw, tmdbOnTheAirRaw] = await Promise.all([
-    Promise.all(
-      activeTvRows.map(async (row) => {
-        const ep = await getTmdbTvNextEpisode(row.source_id).catch(() => null);
-        return { row, ep };
-      }),
-    ),
-    animeIds.length > 0
-      ? anilistQuery<unknown>(
-          ANILIST_BATCH_SCHEDULE_QUERY,
-          { ids: animeIds },
-          { revalidate: 1800 },
-        ).catch(() => null)
-      : Promise.resolve(null),
-    anilistQuery<unknown>(
-      ANILIST_DISCOVER_AIRING_QUERY,
-      { from: fromUnix, to: toUnix },
-      { revalidate: 1800 },
-    ).catch(() => null),
-    tmdbFetch<unknown>("/tv/on_the_air", { query: { page: 1 }, revalidate: 3600 }).catch(
-      () => null,
-    ),
-  ]);
-
   const myItems: ScheduleItem[] = [];
   const personalKeys = new Set<string>();
 
-  for (const { row, ep } of tvEpisodes) {
+  for (const { row, ep } of personal.tvEpisodes) {
     if (!ep?.airDate || ep.airDate < todayKey) continue;
     const status = row.status === "watching" || row.status === "pending" ? row.status : null;
     personalKeys.add(`tmdb:tv:${row.source_id}`);
@@ -236,8 +289,8 @@ export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
     });
   }
 
-  for (const row of activeMovieRows) {
-    const releaseDate = extractMovieReleaseDate(row.raw_metadata);
+  for (const row of personal.activeMovieRows) {
+    const releaseDate = extractMovieReleaseDate(personal.pendingMovieMetaById.get(row.id));
     if (!releaseDate || releaseDate < todayKey) continue;
     personalKeys.add(`tmdb:movie:${row.source_id}`);
     myItems.push({
@@ -258,8 +311,8 @@ export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
     });
   }
 
-  const parsedAnilistBatch = anilistBatchRaw
-    ? anilistBatchResponseSchema.safeParse(anilistBatchRaw)
+  const parsedAnilistBatch = personal.anilistBatchRaw
+    ? anilistBatchResponseSchema.safeParse(personal.anilistBatchRaw)
     : null;
   if (parsedAnilistBatch?.success) {
     const byId = new Map<string, z.infer<typeof anilistBatchMediaSchema>>();
@@ -272,7 +325,7 @@ export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
       if (m.idMal && !byId.has(String(m.idMal))) byId.set(String(m.idMal), m);
     }
 
-    for (const row of activeAnimeRows) {
+    for (const row of personal.activeAnimeRows) {
       const media = byId.get(row.source_id);
       if (!media) continue;
       const status = row.status === "watching" || row.status === "pending" ? row.status : null;
@@ -375,47 +428,35 @@ export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
     }
   }
 
-  const parsedOnAir = tmdbOnTheAirRaw
-    ? tmdbDiscoverTvResponseSchema.safeParse(tmdbOnTheAirRaw)
-    : null;
-  if (parsedOnAir?.success) {
-    const candidates = parsedOnAir.data.results
-      .filter((tv) => !personalKeys.has(`tmdb:tv:${tv.id}`))
-      .slice(0, MAX_DISCOVER_TMDB);
-    const resolvedOnAir = await Promise.all(
-      candidates.map(async (tv) => {
-        const ep = await getTmdbTvNextEpisode(String(tv.id)).catch(() => null);
-        return { tv, ep };
-      }),
-    );
+  let tmdbDiscoverCount = 0;
+  for (const { tv, ep } of resolvedOnAir) {
+    const itemKey = `tmdb:tv:${tv.id}`;
+    if (personalKeys.has(itemKey) || seenDiscoverKeys.has(itemKey)) continue;
+    if (!ep?.airDate || ep.airDate < todayKey || ep.airDate > weekEndKey) continue;
+    seenDiscoverKeys.add(itemKey);
 
-    for (const { tv, ep } of resolvedOnAir) {
-      if (!ep?.airDate || ep.airDate < todayKey || ep.airDate > weekEndKey) continue;
-      const itemKey = `tmdb:tv:${tv.id}`;
-      if (seenDiscoverKeys.has(itemKey)) continue;
-      seenDiscoverKeys.add(itemKey);
+    const match = allLibraryByKey.get(itemKey);
+    const libStatus =
+      match && (match.status === "watching" || match.status === "pending") ? match.status : null;
 
-      const match = allLibraryByKey.get(itemKey);
-      const libStatus =
-        match && (match.status === "watching" || match.status === "pending") ? match.status : null;
-
-      discoverItems.push({
-        key: `disc-${itemKey}`,
-        source: "tmdb",
-        kind: "tv",
-        sourceId: String(tv.id),
-        title: tv.name,
-        posterUrl: tmdbImage(tv.poster_path, "w342"),
-        dateKey: ep.airDate,
-        airDateIso: `${ep.airDate}T12:00:00-05:00`,
-        hasExactTime: false,
-        seasonNumber: ep.seasonNumber,
-        episodeNumber: ep.episodeNumber,
-        episodeName: ep.name,
-        inLibraryStatus: libStatus,
-        href: match ? `/library/${match.id}` : `/library/title/tmdb/tv/${tv.id}`,
-      });
-    }
+    discoverItems.push({
+      key: `disc-${itemKey}`,
+      source: "tmdb",
+      kind: "tv",
+      sourceId: String(tv.id),
+      title: tv.name,
+      posterUrl: tmdbImage(tv.poster_path, "w342"),
+      dateKey: ep.airDate,
+      airDateIso: `${ep.airDate}T12:00:00-05:00`,
+      hasExactTime: false,
+      seasonNumber: ep.seasonNumber,
+      episodeNumber: ep.episodeNumber,
+      episodeName: ep.name,
+      inLibraryStatus: libStatus,
+      href: match ? `/library/${match.id}` : `/library/title/tmdb/tv/${tv.id}`,
+    });
+    tmdbDiscoverCount += 1;
+    if (tmdbDiscoverCount >= MAX_DISCOVER_TMDB) break;
   }
 
   const myBuckets = bucketScheduleItems(myItems, todayKey);
@@ -435,4 +476,4 @@ export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
     totalMyThisWeek,
     totalDiscoverThisWeek,
   };
-}
+});

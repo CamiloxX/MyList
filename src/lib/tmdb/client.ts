@@ -14,6 +14,8 @@ export type TmdbFetchOptions = {
   query?: Record<string, string | number | undefined>;
   /** Cache strategy. Default: 1 hour for catalog data; pass `0` to disable. */
   revalidate?: number | false;
+  /** Request timeout in milliseconds. Default 8000ms. */
+  timeoutMs?: number;
 };
 
 /**
@@ -39,6 +41,7 @@ export async function tmdbFetch<T>(path: string, options: TmdbFetchOptions = {})
   }
 
   const response = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
     next:
       options.revalidate === false ? { revalidate: 0 } : { revalidate: options.revalidate ?? 3600 },
   });
