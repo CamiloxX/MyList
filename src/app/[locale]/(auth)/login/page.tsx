@@ -16,11 +16,11 @@ export default async function LoginPage() {
       <AuthBrandPanel />
 
       {/* Form panel — mobile single column, desktop right side */}
-      <div className="relative flex min-h-screen flex-col px-7 pb-8 pt-14 md:items-center md:justify-center md:px-14 md:pt-10">
+      <div className="relative flex min-h-screen flex-col px-7 pb-8 pt-10 md:items-center md:justify-center md:px-14 md:pt-10">
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           {/* Mobile-only brand block (desktop branding lives in the left panel) */}
-          <div className="mb-9 flex flex-col items-start gap-4 md:hidden">
-            <BrandLogo height={104} className="drop-shadow-[0_4px_12px_rgba(36,6,48,0.14)]" />
+          <div className="mb-8 flex flex-col items-center gap-3.5 text-center md:hidden">
+            <BrandLogo height={112} className="drop-shadow-[0_4px_12px_rgba(36,6,48,0.14)]" />
             <h1
               className="font-display font-extrabold leading-[1.05] text-[#240630]"
               style={{ fontSize: 38, letterSpacing: "-0.04em" }}

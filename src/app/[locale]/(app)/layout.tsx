@@ -99,31 +99,34 @@ export default async function AppLayout({
       <ReviewCelebrationProvider>
         <div className="min-h-screen flex flex-col">
           <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
-            <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-1.5">
+            <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-1.5 md:flex">
+              <div className="md:hidden" aria-hidden />
               <Link
                 href="/library"
-                className="flex shrink-0 items-center"
+                className="flex shrink-0 items-center justify-self-center"
                 aria-label={t("app.title")}
               >
-                <BrandLogo height={56} className="drop-shadow-[0_2px_6px_rgba(36,6,48,0.16)]" />
+                <BrandLogo height={58} className="drop-shadow-[0_2px_6px_rgba(36,6,48,0.16)]" />
               </Link>
-              <div className="flex flex-1 justify-center">
+              <div className="hidden flex-1 justify-center md:flex">
                 <HeaderSearch />
               </div>
-              <ThemeToggle />
-              <InstallPwaButton />
-              <nav className="hidden items-center gap-1 md:flex">
-                {navLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-                <NavMore />
-              </nav>
+              <div className="flex items-center justify-end gap-1">
+                <ThemeToggle />
+                <InstallPwaButton />
+                <nav className="hidden items-center gap-1 md:flex">
+                  {navLinks.map((link) => (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                    >
+                      {link.label}
+                    </Link>
+                  ))}
+                  <NavMore />
+                </nav>
+              </div>
             </div>
           </header>
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:pb-6">
