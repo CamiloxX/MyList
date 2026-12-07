@@ -13,14 +13,14 @@
      - **Metacritic** (*Metascore* `0–100` vía JSON-LD `AggregateRating`).
    - Cada fuente incluye su URL canónica para poder abrir la ficha externa en una pestaña nueva.
 
-2. **Iconos de marca y pills interactivos (`src/features/discover/components/score-icons.tsx`, `ratings-badge.tsx`, `src/i18n/messages/{es,en}.json`)**:
-   - Añadidos `<FilmaffinityTile />` (distintivo azul real `#004A8F` con estrella dorada y monograma `FA`) y `<PopcornIcon />` para la audiencia de Rotten Tomatoes, junto a `<ImdbWordmark />`, `<TomatoIcon />` y `<MetacriticTile />`.
-   - `RatingsBadge` ahora soporta `variant="detail"`, renderizando chips clicables ordenados (`IMDb` → `Rotten Tomatoes` crítica + audiencia → `FilmAffinity` → `Metacritic`) con tooltips traducidos (`externalRatings`).
+2. **Logos vectoriales oficiales y pills interactivos (`src/features/discover/components/score-icons.tsx`, `ratings-badge.tsx`, `src/i18n/messages/{es,en}.json`)**:
+   - Reemplazadas todas las aproximaciones por los **logos vectoriales SVG oficiales** de cada plataforma: `<ImdbWordmark />` (placa 2016 oficial), `<TomatoIcon />` (tomate fresco / mancha verde oficial de *Tomatometer*), `<PopcornIcon />` (palomitas positivas / derramadas oficiales de *Popcornmeter*), `<FilmaffinityTile />` (`filmaffinity` en amarillo y azul sobre azul marino oficial) y `<MetacriticTile />` (círculo negro/dorado oficial con `m` inclinada).
+   - `RatingsBadge` soporta `variant="detail"`, renderizando chips clicables ordenados (`IMDb` → `Rotten Tomatoes` crítica + audiencia → `FilmAffinity` → `Metacritic`) con tooltips traducidos (`externalRatings`). Cuando Wikidata entrega el ID oficial de FilmAffinity (`P480`) pero FilmAffinity bloquea la lectura automática por Cloudflare, la vista de detalle muestra igualmente el chip clicable con el logo oficial para abrir sus reseñas en español.
 
 3. **Integrado en todas las vistas de detalle (`desktop-series-detail.tsx`, `desktop-title-preview.tsx`, `library/[id]/page.tsx`)**:
    - Reemplaza la estrella genérica cuando existen calificaciones externas reales (manteniendo la estrella como fallback si el título no tiene fuentes externas).
    - Ajustado además el encabezado `Historial` + `WatchEntryTrigger` en `desktop-series-detail.tsx` con `flex-wrap` para evitar desborde en pantallas estrechas (`390 px`).
-   - Service Worker incrementado a `v15`.
+   - Service Worker incrementado a `v16`.
 
 ## Por qué
 

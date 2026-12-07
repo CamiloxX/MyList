@@ -1,3 +1,4 @@
+import { ArrowUpRightIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import {
@@ -75,9 +76,11 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
   const hasFa = Number.isFinite(fa);
   const hasMeta = Number.isFinite(meta);
 
-  if (!hasImdb && !hasRt && !hasRtAud && !hasFa && !hasMeta) return null;
-
   const isDetail = variant === "detail";
+  const hasFaLink = isDetail && Boolean(ratings.filmaffinityUrl);
+
+  if (!hasImdb && !hasRt && !hasRtAud && !hasFa && !hasFaLink && !hasMeta) return null;
+
   const rtTitle =
     hasRt && hasRtAud
       ? t("rtBothTooltip", { critics: Math.round(rt), audience: Math.round(rtAud) })
@@ -99,7 +102,7 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
           title={t("imdbTooltip", { score: imdb.toFixed(1) })}
           detail={isDetail}
         >
-          <ImdbWordmark className={isDetail ? "h-4 w-auto" : "h-3.5 w-auto"} />
+          <ImdbWordmark className={isDetail ? "h-[18px] w-auto" : "h-3.5 w-auto"} />
           <span>{imdb.toFixed(1)}</span>
           {isDetail ? <span className="text-xs font-normal text-muted-foreground">/10</span> : null}
         </RatingPill>
@@ -109,7 +112,7 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
         <RatingPill href={ratings.rottenTomatoesUrl} title={rtTitle} detail={isDetail}>
           {hasRt ? (
             <>
-              <TomatoIcon fresh={rt >= 60} className="size-4" />
+              <TomatoIcon fresh={rt >= 60} className={isDetail ? "size-[18px]" : "size-4"} />
               <span>{Math.round(rt)}%</span>
             </>
           ) : null}
@@ -120,7 +123,7 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
           ) : null}
           {hasRtAud ? (
             <>
-              <PopcornIcon positive={rtAud >= 60} className="size-4" />
+              <PopcornIcon positive={rtAud >= 60} className={isDetail ? "size-[18px]" : "size-4"} />
               <span>{Math.round(rtAud)}%</span>
             </>
           ) : null}
@@ -133,9 +136,14 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
           title={t("filmaffinityTooltip", { score: fa.toFixed(1) })}
           detail={isDetail}
         >
-          <FilmaffinityTile className={isDetail ? "h-4 w-auto" : "h-3.5 w-auto"} />
+          <FilmaffinityTile className={isDetail ? "h-[18px] w-auto" : "h-3.5 w-auto"} />
           <span>{fa.toFixed(1)}</span>
           {isDetail ? <span className="text-xs font-normal text-muted-foreground">/10</span> : null}
+        </RatingPill>
+      ) : hasFaLink ? (
+        <RatingPill href={ratings.filmaffinityUrl} title={t("filmaffinityLinkTooltip")} detail>
+          <FilmaffinityTile className="h-[18px] w-auto" />
+          <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
         </RatingPill>
       ) : null}
 
@@ -145,7 +153,10 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
           title={t("metacriticTooltip", { score: Math.round(meta) })}
           detail={isDetail}
         >
-          <MetacriticTile value={Math.round(meta)} className="size-4" />
+          <MetacriticTile
+            value={Math.round(meta)}
+            className={isDetail ? "size-[18px]" : "size-4"}
+          />
           <span>{Math.round(meta)}</span>
           {isDetail ? (
             <span className="text-xs font-normal text-muted-foreground">/100</span>
