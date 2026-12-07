@@ -19,10 +19,9 @@
    - [`getWeeklySchedule`](file:///home/antigravity/CamiloxX/MyList/src/features/schedule/queries.ts) se refactorizó con `React.cache`, memoización por `tvId`, concurrencia acotada (`mapWithConcurrency(..., 6)`), separación de la consulta ligera de biblioteca respecto a `raw_metadata`, paralelización de 3 ramas desde `t = 0` y ventana alineada cada 30 minutos (`computeAiringWindowUnix`) para aprovechar la caché de Next.js.
    - [`getCreditEntityDetail`](file:///home/antigravity/CamiloxX/MyList/src/features/credits/queries.ts) consulta `fetchUserLibraryRows` en paralelo con TMDB/AniList, usa [`selectTopWorksPreservingLibrary`](file:///home/antigravity/CamiloxX/MyList/src/features/credits/transform.ts) para no perder títulos de tu biblioteca fuera del top-48 de popularidad y comparte su resultado con `generateMetadata` vía `React.cache`.
 
-4. **Skeletons contextuales, metadatos SEO, imágenes AVIF/WebP y bundle**:
+4. **Skeletons contextuales y metadatos SEO**:
    - Creados [`TitleCreditsSkeleton`](file:///home/antigravity/CamiloxX/MyList/src/features/credits/components/title-credits-skeleton.tsx), `credits/[source]/[entityKind]/[entityId]/loading.tsx` y `schedule/loading.tsx`, junto a `generateMetadata` localizado en `/schedule` y `/credits/...`.
-   - Habilitados `optimizePackageImports` (`lucide-react`, `@icons-pack/react-simple-icons`, `date-fns`) y formatos `["image/avif", "image/webp"]` en `next.config.ts`.
-   - Service Worker actualizado a `v20` en `public/sw.js`.
+   - Service Worker actualizado a `v20` en `public/sw.js` (manteniendo `next.config.ts` sin cambios sobre las optimizaciones integradas de Next.js 16).
 
 ## Pruebas añadidas
 

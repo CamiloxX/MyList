@@ -294,7 +294,7 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
  * IDs, Wikidata MediaWiki API (with SPARQL fallback), Cinemeta, OMDb (when
  * configured), and public Schema.org metadata — never requiring extra user keys.
  */
-export const getAggregatedRatings = cache(
+const loadAggregatedRatings = cache(
   async (source: string, kind: string, sourceId: string): Promise<OmdbRatings | null> => {
     if (source !== "tmdb" && source !== "anilist") return null;
 
@@ -344,3 +344,11 @@ export const getAggregatedRatings = cache(
     return hasAnyExternalRating(ratings) ? ratings : null;
   },
 );
+
+export async function getAggregatedRatings(
+  source: string,
+  kind: string,
+  sourceId: string,
+): Promise<OmdbRatings | null> {
+  return loadAggregatedRatings(source, kind, sourceId);
+}

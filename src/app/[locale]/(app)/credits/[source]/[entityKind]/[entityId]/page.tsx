@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 type CreditPageProps = {
   params: Promise<{
+    locale: string;
     source: string;
     entityKind: string;
     entityId: string;

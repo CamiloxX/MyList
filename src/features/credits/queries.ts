@@ -192,7 +192,7 @@ function cleanTmdbBio(raw: string | null | undefined): string | null {
  * TMDB movie/TV show or AniList anime. Cached for 24h; returns null on failure
  * or when no credit items exist so detail pages render cleanly without it.
  */
-export const getTitleCredits = cache(
+const loadTitleCredits = cache(
   async (source: string, kind: string, sourceId: string): Promise<TitleCredits | null> => {
     const idNum = Number.parseInt(sourceId, 10);
     if (!Number.isFinite(idNum) || idNum <= 0) return null;
@@ -244,6 +244,14 @@ export const getTitleCredits = cache(
     }
   },
 );
+
+export async function getTitleCredits(
+  source: string,
+  kind: string,
+  sourceId: string,
+): Promise<TitleCredits | null> {
+  return loadTitleCredits(source, kind, sourceId);
+}
 
 async function fetchUserLibraryRows(): Promise<MinimalLibraryRow[]> {
   try {
@@ -633,7 +641,7 @@ async function loadAnilistStudioDetail(entityId: string): Promise<CreditEntityDe
  * Loads full profile/studio metadata + deduplicated filmography cross-referenced
  * against the signed-in user's library items.
  */
-export const getCreditEntityDetail = cache(
+const loadCreditEntityDetail = cache(
   async (
     source: CreditSource,
     entityKind: CreditEntityKind,
@@ -659,3 +667,11 @@ export const getCreditEntityDetail = cache(
     }
   },
 );
+
+export async function getCreditEntityDetail(
+  source: CreditSource,
+  entityKind: CreditEntityKind,
+  entityId: string,
+): Promise<CreditEntityDetail | null> {
+  return loadCreditEntityDetail(source, entityKind, entityId);
+}

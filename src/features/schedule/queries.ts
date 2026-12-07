@@ -151,7 +151,7 @@ function extractMovieReleaseDate(rawMetadata: unknown): string | null {
  * anime episodes, and unreleased watchlist movies) plus a curated section of
  * currently airing series and anime releasing episodes this week.
  */
-export const getWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
+const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
   const now = new Date();
   const todayKey = bogotaDateKey(now);
   const weekEndKey = addDaysToIsoDate(todayKey, 6);
@@ -477,3 +477,7 @@ export const getWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => 
     totalDiscoverThisWeek,
   };
 });
+
+export async function getWeeklySchedule(): Promise<WeeklyScheduleData> {
+  return loadWeeklySchedule();
+}
