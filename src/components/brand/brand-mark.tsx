@@ -1,12 +1,8 @@
 import { cn } from "@/lib/utils";
 
 /**
- * MyList brand mark. Renders the official logo PNG from /public; the file
- * already includes rounded corners, so no clipping is applied here.
- *
- * Kept as a thin wrapper instead of inlining an <img> at every call site so
- * future changes (swap to <Image>, add a dark variant, etc.) happen in one
- * place.
+ * MyList square app icon mark (`/iconomylist.png`). The file already includes
+ * smooth rounded corners so no clipping is applied here.
  */
 export function BrandMark({ size = 64, className }: { size?: number; className?: string }) {
   return (
@@ -24,14 +20,32 @@ export function BrandMark({ size = 64, className }: { size?: number; className?:
 }
 
 /**
- * "my" + accented "list" wordmark, using the display font (Bricolage Grotesque).
+ * Full illustrated smiling-fox sticker logo with the "MyList" lettering
+ * (`/logo-mylist-full.png`). Used across the desktop sidebar, auth brand
+ * panel, and mobile auth headers.
+ */
+export function BrandLogo({ height = 76, className }: { height?: number; className?: string }) {
+  return (
+    // biome-ignore lint/performance/noImgElement: server-component-friendly and preserves intrinsic sticker aspect ratio
+    <img
+      src="/logo-mylist-full.png"
+      alt="MyList"
+      height={height}
+      decoding="async"
+      className={cn("w-auto object-contain", className)}
+      style={{ height }}
+    />
+  );
+}
+
+/**
+ * "my" + coral-rose "list" wordmark, using the display font (Bricolage Grotesque).
  *
  * Variants:
  * - `auto` (default): adapts to the surrounding theme — `text-foreground`
- *   for "my", `text-primary` for "list". Use anywhere a normal surface
- *   background is in play (header, mobile auth heading, etc.).
- * - `on-brand`: explicit white "my" + bright lilac "list" — for placement
- *   on the purple gradient panel.
+ *   for "my", coral-rose `#FD5765` (`--color-brand-bright`) for "list".
+ * - `on-brand`: explicit warm cream `#FEF7E4` "my" + coral-rose `#FD5765`
+ *   "list" — for placement on the dark/purple brand panels.
  */
 export function Wordmark({
   size = 26,
@@ -47,21 +61,17 @@ export function Wordmark({
     <span
       className={cn(
         "font-display font-extrabold leading-none",
-        isOnBrand ? "text-white" : "text-foreground",
+        !isOnBrand && "text-foreground",
         className,
       )}
       style={{
+        ...(isOnBrand ? { color: "#FEF7E4" } : undefined),
         fontSize: size,
         letterSpacing: "-0.04em",
       }}
     >
       my
-      <span
-        className={isOnBrand ? "" : "text-primary"}
-        style={isOnBrand ? { color: "#A855F7" } : undefined}
-      >
-        list
-      </span>
+      <span style={{ color: isOnBrand ? "#FD5765" : "var(--color-brand-bright)" }}>list</span>
     </span>
   );
 }

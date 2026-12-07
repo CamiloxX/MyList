@@ -53,8 +53,8 @@ export default async function OgImage({
         width: "100%",
         height: "100%",
         display: "flex",
-        background: "linear-gradient(135deg, #0a0a0a 0%, #1e1033 55%, #3b1470 100%)",
-        color: "#fafafa",
+        background: "linear-gradient(135deg, #14061b 0%, #350343 52%, #6a0db6 100%)",
+        color: "#fef7e4",
         padding: 64,
         fontFamily: "sans-serif",
       }}
@@ -70,13 +70,13 @@ export default async function OgImage({
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", fontSize: 34, fontWeight: 700 }}>
             <span>my</span>
-            <span style={{ color: "#a78bfa" }}>list</span>
+            <span style={{ color: "#fd5765" }}>list</span>
           </div>
           <div style={{ display: "flex", fontSize: 76, fontWeight: 800, marginTop: 8 }}>
             Wrapped {wrapped.year}
           </div>
           {displayName ? (
-            <div style={{ display: "flex", fontSize: 30, color: "#c4b5fd", marginTop: 4 }}>
+            <div style={{ display: "flex", fontSize: 30, color: "#fde395", marginTop: 4 }}>
               {t.by} {displayName}
             </div>
           ) : null}
@@ -85,16 +85,16 @@ export default async function OgImage({
         <div style={{ display: "flex", gap: 56 }}>
           <div style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: 64, fontWeight: 800 }}>{wrapped.totalTitles}</span>
-            <span style={{ fontSize: 26, color: "#c4b5fd" }}>{t.titles}</span>
+            <span style={{ fontSize: 26, color: "#fde395" }}>{t.titles}</span>
           </div>
           <div style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: 64, fontWeight: 800 }}>{wrapped.totalHours}</span>
-            <span style={{ fontSize: 26, color: "#c4b5fd" }}>{t.hours}</span>
+            <span style={{ fontSize: 26, color: "#fde395" }}>{t.hours}</span>
           </div>
           {wrapped.topGenre ? (
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span style={{ fontSize: 64, fontWeight: 800 }}>{wrapped.topGenre}</span>
-              <span style={{ fontSize: 26, color: "#c4b5fd" }}>{t.genre}</span>
+              <span style={{ fontSize: 26, color: "#fde395" }}>{t.genre}</span>
             </div>
           ) : null}
         </div>

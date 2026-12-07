@@ -12,18 +12,19 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg: #ffffff;
-        --fg: #0a0a0a;
-        --muted: #737373;
-        --primary: #7c3aed;
-        --border: #e5e5e5;
+        --bg: #fdfbf7;
+        --fg: #240630;
+        --muted: #6e547b;
+        --primary: #6a0db6;
+        --border: #e8dcf0;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0a0a0a;
-          --fg: #fafafa;
-          --muted: #a3a3a3;
-          --border: #262626;
+          --bg: #14061b;
+          --fg: #fef7e4;
+          --muted: #bfa8cc;
+          --primary: #fd5765;
+          --border: rgba(254, 247, 228, 0.14);
         }
       }
       * { box-sizing: border-box; }
@@ -55,7 +56,7 @@
         font-weight: 800;
         letter-spacing: -0.04em;
       }
-      .wordmark span { color: var(--primary); }
+      .wordmark span { color: #fd5765; }
       h1 { font-size: 16px; font-weight: 600; margin: 8px 0 0; }
       p { font-size: 14px; color: var(--muted); margin: 0; }
       button {
@@ -65,7 +66,7 @@
         background: var(--primary);
         color: #fff;
         font-size: 14px;
-        font-weight: 500;
+        font-weight: 600;
         padding: 10px 20px;
         cursor: pointer;
       }
@@ -74,6 +75,7 @@
   </head>
   <body>
     <div class="card">
+      <img src="/iconomylist.png" alt="MyList" width="56" height="56" style="border-radius:14px" />
       <div class="wordmark">my<span>list</span></div>
       <h1 id="title">Sin conexión</h1>
       <p id="desc">Parece que no tienes internet. Tus datos siguen a salvo — vuelve a intentarlo cuando recuperes la conexión.</p>

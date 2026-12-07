@@ -1,6 +1,6 @@
 // One-off generator for PWA maskable icons. Android masks icons to circles or
-// squircles, so the logo must sit inside a ~80% safe zone over an opaque
-// background (#0a0a0a, same as theme_color). Re-run if the logo changes:
+// squircles, so the logo must sit inside a ~88% safe zone over an opaque
+// background (#6B0FB3, matching the icon's outer purple). Re-run if the logo changes:
 //   node scripts/generate-maskable-icons.mjs
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -14,10 +14,10 @@ const require = createRequire(
   path.join(ROOT, "node_modules", ".pnpm", "sharp@0.34.5", "node_modules", "sharp", "package.json"),
 );
 const sharp = require("sharp");
-const SOURCE = path.join(ROOT, "public", "iconomylist.png");
-const BACKGROUND = "#0a0a0a";
-// Logo occupies 80% of the canvas; the outer 20% is the mask-safe margin.
-const SAFE_ZONE = 0.8;
+const SOURCE = path.join(ROOT, "src", "app", "apple-icon.png");
+const BACKGROUND = "#6B0FB3";
+// Logo occupies 88% of the canvas; the outer rim stays comfortably inside Android's 80% safe circle.
+const SAFE_ZONE = 0.88;
 
 const source = await readFile(SOURCE);
 

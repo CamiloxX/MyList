@@ -44,7 +44,7 @@ export function GoogleButton({ label }: { label?: string }) {
       type="button"
       onClick={handleClick}
       disabled={isPending}
-      className="flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-[rgba(91,33,182,0.16)] bg-white text-sm font-semibold text-[#0F172A] shadow-xs transition-colors hover:bg-[#F8FAFC] disabled:cursor-wait disabled:opacity-80"
+      className="flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-[rgba(106,13,182,0.18)] bg-white text-sm font-semibold text-[#240630] shadow-xs transition-colors hover:bg-[#FAF6FC] disabled:cursor-wait disabled:opacity-80"
     >
       <GoogleGlyph size={18} />
       <span>{isPending ? t("auth.google.connecting") : text}</span>

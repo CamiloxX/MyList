@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ComponentType } from "react";
-import { BrandMark, Wordmark } from "@/components/brand/brand-mark";
+import { BrandLogo } from "@/components/brand/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
@@ -93,9 +93,8 @@ export function Sidebar({ responsive = true }: { responsive?: boolean }) {
         responsive ? "hidden lg:flex" : "flex",
       )}
     >
-      <Link href="/library" className="flex items-center gap-3 px-2" aria-label={t("app.title")}>
-        <BrandMark size={40} />
-        <Wordmark size={27} />
+      <Link href="/library" className="flex items-center px-2" aria-label={t("app.title")}>
+        <BrandLogo height={76} />
       </Link>
 
       <p className="mt-8 px-2 text-sm font-semibold uppercase tracking-wider text-muted-foreground">

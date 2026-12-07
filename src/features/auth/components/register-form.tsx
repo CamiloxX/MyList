@@ -72,13 +72,13 @@ export function RegisterForm() {
     return (
       <div className="flex flex-col gap-3 text-center">
         <h2
-          className="font-display font-extrabold text-[#0F172A]"
+          className="font-display font-extrabold text-[#240630]"
           style={{ fontSize: 24, letterSpacing: "-0.02em" }}
         >
           {t("auth.register.confirmationSentTitle")}
         </h2>
-        <p className="text-sm text-[#6D5FA8]">{t("auth.register.confirmationSentBody")}</p>
-        <Link href="/login" className="mt-2 text-sm font-semibold text-[#7C3AED] hover:underline">
+        <p className="text-sm text-[#6E547B]">{t("auth.register.confirmationSentBody")}</p>
+        <Link href="/login" className="mt-2 text-sm font-semibold text-[#6A0DB6] hover:underline">
           {t("auth.register.backToLogin")}
         </Link>
       </div>
@@ -86,8 +86,8 @@ export function RegisterForm() {
   }
 
   const fieldInputClass =
-    "h-12 w-full rounded-xl border border-[rgba(91,33,182,0.16)] bg-white px-4 text-[15px] text-[#0F172A] placeholder:text-[#6D5FA8]/70 outline-none transition-all focus:border-[#7C3AED] focus:ring-4 focus:ring-[#7C3AED]/20 aria-[invalid=true]:border-destructive";
-  const fieldLabelClass = "text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6D5FA8]";
+    "h-12 w-full rounded-xl border border-[rgba(106,13,182,0.18)] bg-white px-4 text-[15px] text-[#240630] placeholder:text-[#6E547B]/70 outline-none transition-all focus:border-[#6A0DB6] focus:ring-4 focus:ring-[#6A0DB6]/20 aria-[invalid=true]:border-destructive";
+  const fieldLabelClass = "text-[11px] font-semibold uppercase tracking-[0.08em] text-[#6E547B]";
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
@@ -142,7 +142,7 @@ export function RegisterForm() {
             type="button"
             onClick={() => setShowPassword((current) => !current)}
             aria-label={t("auth.fields.password")}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6D5FA8] transition-colors hover:text-[#0F172A]"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6E547B] transition-colors hover:text-[#240630]"
           >
             {showPassword ? (
               <EyeOffIcon className="size-[18px]" />
@@ -154,14 +154,14 @@ export function RegisterForm() {
         {errors.password ? (
           <p className="text-xs text-destructive">{errors.password.message}</p>
         ) : (
-          <p className="text-xs text-[#6D5FA8]">{t("auth.register.passwordHint")}</p>
+          <p className="text-xs text-[#6E547B]">{t("auth.register.passwordHint")}</p>
         )}
       </div>
 
       <button
         type="submit"
         disabled={isPending}
-        className="mt-1 flex h-12 items-center justify-center gap-2 rounded-xl bg-[#7C3AED] text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(124,58,237,0.35)] transition-all hover:bg-[#6D29D6] disabled:cursor-wait disabled:opacity-85"
+        className="mt-1 flex h-12 items-center justify-center gap-2 rounded-xl bg-[#6A0DB6] text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(106,13,182,0.35)] transition-all hover:bg-[#560A96] disabled:cursor-wait disabled:opacity-85"
       >
         {isPending ? (
           <>
@@ -180,11 +180,11 @@ export function RegisterForm() {
       </button>
 
       <div className="my-1 flex items-center gap-3">
-        <span className="h-px flex-1 bg-[rgba(91,33,182,0.16)]" />
-        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#6D5FA8]">
+        <span className="h-px flex-1 bg-[rgba(106,13,182,0.18)]" />
+        <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#6E547B]">
           {t("auth.login.continueWith")}
         </span>
-        <span className="h-px flex-1 bg-[rgba(91,33,182,0.16)]" />
+        <span className="h-px flex-1 bg-[rgba(106,13,182,0.18)]" />
       </div>
 
       <GoogleButton label={t("auth.google.register")} />

@@ -101,7 +101,7 @@ export default async function AppLayout({
               className="flex shrink-0 items-center gap-2"
               aria-label={t("app.title")}
             >
-              <BrandMark size={28} />
+              <BrandMark size={32} />
               <Wordmark size={20} className="hidden sm:inline" />
             </Link>
             <div className="flex flex-1 justify-center">
