@@ -1230,7 +1230,10 @@
     "rtCriticsOnlyTooltip": "Rotten Tomatoes: {critics}% critics",
     "rtBothTooltip": "Rotten Tomatoes: {critics}% critics · {audience}% audience",
     "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audience",
-    "metacriticTooltip": "Metacritic: {score} / 100"
+    "metacriticTooltip": "Metacritic: {score} / 100",
+    "malTooltip": "MyAnimeList: {score} / 10",
+    "anilistTooltip": "AniList: {score}% approval",
+    "kitsuTooltip": "Kitsu: {score}% community"
   },
   "credits": {
     "castTitle": "Main cast",

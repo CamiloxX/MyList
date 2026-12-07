@@ -48,6 +48,18 @@ export type OmdbRatings = {
   metacritic: string | null;
   /** Canonical Metacritic URL when known. */
   metacriticUrl?: string | null;
+  /** MyAnimeList community score, e.g. "9.24" (out of 10). */
+  myAnimeList?: string | null;
+  /** Canonical MyAnimeList anime URL when known. */
+  myAnimeListUrl?: string | null;
+  /** AniList community approval percentage, e.g. "90" (0–100%). */
+  anilist?: string | null;
+  /** Canonical AniList anime URL when known. */
+  anilistUrl?: string | null;
+  /** Kitsu community approval percentage, e.g. "89" (0–100%). */
+  kitsu?: string | null;
+  /** Canonical Kitsu anime URL when known. */
+  kitsuUrl?: string | null;
 };
 
 export type ExternalRatings = OmdbRatings;

@@ -1,6 +1,14 @@
 import { useTranslations } from "next-intl";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
-import { ImdbWordmark, MetacriticTile, PopcornIcon, TomatoIcon } from "./score-icons";
+import {
+  AniListBadge,
+  ImdbWordmark,
+  KitsuIcon,
+  MetacriticTile,
+  MyAnimeListBadge,
+  PopcornIcon,
+  TomatoIcon,
+} from "./score-icons";
 
 type Props = {
   ratings: OmdbRatings;
@@ -46,6 +54,7 @@ function RatingPill({
 
 /**
  * Multi-source row of review scores ordered by recognizer familiarity:
+ *   - Anime platforms (when present): MyAnimeList (/ 10), AniList (%), Kitsu (%)
  *   - IMDb (official gold 2016 wordmark + score / 10)
  *   - Rotten Tomatoes (Tomatometer % + optional Popcornmeter % audience)
  *   - Metacritic (official black/gold roundel + Metascore / 100)
@@ -56,17 +65,23 @@ function RatingPill({
 export function RatingsBadge({ ratings, variant = "compact" }: Props) {
   const t = useTranslations("externalRatings");
 
+  const mal = Number.parseFloat(ratings.myAnimeList ?? "");
+  const al = Number.parseFloat(ratings.anilist ?? "");
+  const kitsu = Number.parseFloat(ratings.kitsu ?? "");
   const imdb = Number.parseFloat(ratings.imdb ?? "");
   const rt = Number.parseFloat(ratings.rottenTomatoes ?? "");
   const rtAud = Number.parseFloat(ratings.rottenTomatoesAudience ?? "");
   const meta = Number.parseFloat(ratings.metacritic ?? "");
 
+  const hasMal = Number.isFinite(mal);
+  const hasAl = Number.isFinite(al);
+  const hasKitsu = Number.isFinite(kitsu);
   const hasImdb = Number.isFinite(imdb);
   const hasRt = Number.isFinite(rt);
   const hasRtAud = Number.isFinite(rtAud);
   const hasMeta = Number.isFinite(meta);
 
-  if (!hasImdb && !hasRt && !hasRtAud && !hasMeta) return null;
+  if (!hasMal && !hasAl && !hasKitsu && !hasImdb && !hasRt && !hasRtAud && !hasMeta) return null;
 
   const isDetail = variant === "detail";
   const rtTitle =
@@ -84,6 +99,40 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
           : "flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm"
       }
     >
+      {hasMal ? (
+        <RatingPill
+          href={ratings.myAnimeListUrl}
+          title={t("malTooltip", { score: mal.toFixed(2) })}
+          detail={isDetail}
+        >
+          <MyAnimeListBadge className={isDetail ? "h-[18px] w-auto" : "h-3.5 w-auto"} />
+          <span>{mal.toFixed(2)}</span>
+          {isDetail ? <span className="text-xs font-normal text-muted-foreground">/10</span> : null}
+        </RatingPill>
+      ) : null}
+
+      {hasAl ? (
+        <RatingPill
+          href={ratings.anilistUrl}
+          title={t("anilistTooltip", { score: Math.round(al) })}
+          detail={isDetail}
+        >
+          <AniListBadge className={isDetail ? "size-[18px]" : "size-4"} />
+          <span>{Math.round(al)}%</span>
+        </RatingPill>
+      ) : null}
+
+      {hasKitsu ? (
+        <RatingPill
+          href={ratings.kitsuUrl}
+          title={t("kitsuTooltip", { score: Math.round(kitsu) })}
+          detail={isDetail}
+        >
+          <KitsuIcon className={isDetail ? "size-[18px]" : "size-4"} />
+          <span>{Math.round(kitsu)}%</span>
+        </RatingPill>
+      ) : null}
+
       {hasImdb ? (
         <RatingPill
           href={ratings.imdbUrl}

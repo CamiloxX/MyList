@@ -1,14 +1,21 @@
 import "server-only";
 
 import { cache } from "react";
+import { serverEnv } from "@/lib/env/server";
 import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { getExternalIds } from "@/lib/tmdb/discover";
 import {
   hasAnyExternalRating,
   IMDB_ID_RE,
+  NUMERIC_ID_RE,
+  type ParsedAnilistRating,
   type ParsedWikidataMetadata,
+  parseAnilistDualQueryPayload,
+  parseAnilistRatingNode,
+  parseKitsuMappingPayload,
   parseMetacriticHtml,
+  parseMyAnimeListHtml,
   parseRottenTomatoesHtml,
   parseTenScaleScore,
   parseWikidataBindings,
@@ -30,6 +37,29 @@ const API_HEADERS: Record<string, string> = {
   "User-Agent": "MyList/1.0 (https://my-list-henna.vercel.app; github.com/CamiloxX/MyList)",
   Accept: "application/json",
 };
+
+const ANILIST_DUAL_RATING_QUERY = `
+  query ($id: Int) {
+    byMal: Page(page: 1, perPage: 1) {
+      media(idMal: $id, type: ANIME) { id idMal averageScore meanScore siteUrl }
+    }
+    byAl: Page(page: 1, perPage: 1) {
+      media(id: $id, type: ANIME) { id idMal averageScore meanScore siteUrl }
+    }
+  }
+`;
+
+const ANILIST_SINGLE_BY_ID_QUERY = `
+  query ($id: Int) {
+    Media(id: $id, type: ANIME) { id idMal averageScore meanScore siteUrl }
+  }
+`;
+
+const ANILIST_SINGLE_BY_MAL_QUERY = `
+  query ($idMal: Int) {
+    Media(idMal: $idMal, type: ANIME) { id idMal averageScore meanScore siteUrl }
+  }
+`;
 
 async function fetchTextSafe(url: string, headers: Record<string, string>): Promise<string | null> {
   try {
@@ -160,10 +190,13 @@ async function resolveViaMediaWikiApi(
     imdbId: primary.imdbId ?? safeImdbId,
     rtId: primary.rtId,
     mcId: primary.mcId,
+    malId: primary.malId,
+    anilistId: primary.anilistId,
     scores: { ...primary.scores },
   };
 
-  if ((!merged.rtId || !merged.mcId) && primary.parentQids.length > 0) {
+  const needsAnimeIds = source === "anilist" && (!merged.malId || !merged.anilistId);
+  if ((!merged.rtId || !merged.mcId || needsAnimeIds) && primary.parentQids.length > 0) {
     const parentsRes = await fetchWikidataEntities(primary.parentQids.slice(0, 3));
     if (parentsRes.ok && parentsRes.data) {
       const parents = parentsRes.data;
@@ -171,6 +204,8 @@ async function resolveViaMediaWikiApi(
         imdbId: merged.imdbId ?? parents.imdbId,
         rtId: merged.rtId ?? parents.rtId,
         mcId: merged.mcId ?? parents.mcId,
+        malId: merged.malId ?? parents.malId,
+        anilistId: merged.anilistId ?? parents.anilistId,
         scores: {
           imdb: merged.scores.imdb ?? parents.scores.imdb,
           rottenTomatoes: merged.scores.rottenTomatoes ?? parents.scores.rottenTomatoes,
@@ -180,7 +215,7 @@ async function resolveViaMediaWikiApi(
     }
   }
 
-  return merged.rtId || merged.mcId || merged.imdbId
+  return merged.rtId || merged.mcId || merged.imdbId || merged.malId || merged.anilistId
     ? { status: "hit", metadata: merged }
     : { status: "empty" };
 }
@@ -196,6 +231,8 @@ async function resolveWikidataMetadata(
     imdbId: preResolvedImdbId,
     rtId: null,
     mcId: null,
+    malId: null,
+    anilistId: null,
     scores: {
       imdb: null,
       rottenTomatoes: null,
@@ -204,7 +241,7 @@ async function resolveWikidataMetadata(
   };
 
   const trimmedId = sourceId.trim();
-  const safeNumericId = /^\d+$/.test(trimmedId) ? trimmedId : null;
+  const safeNumericId = NUMERIC_ID_RE.test(trimmedId) ? trimmedId : null;
   const safeImdbId =
     preResolvedImdbId && IMDB_ID_RE.test(preResolvedImdbId) ? preResolvedImdbId : null;
 
@@ -227,6 +264,7 @@ async function resolveWikidataMetadata(
     }
   } else if (source === "anilist" && safeNumericId) {
     clauses.push(`{ ?item wdt:P8729 "${safeNumericId}" . }`);
+    clauses.push(`{ ?item wdt:P4086 "${safeNumericId}" . }`);
     clauses.push(
       `{ ?sub wdt:P8729 "${safeNumericId}" . ?sub (wdt:P179|wdt:P361|wdt:P144|^wdt:P527) ?item . }`,
     );
@@ -239,11 +277,13 @@ async function resolveWikidataMetadata(
   if (clauses.length === 0) return empty;
 
   const sparql = `
-SELECT ?imdb ?rt ?mc ?score ?by WHERE {
+SELECT ?imdb ?rt ?mc ?mal ?al ?score ?by WHERE {
   ${clauses.join("\n  UNION\n  ")}
   OPTIONAL { ?item wdt:P345 ?imdb . }
   OPTIONAL { ?item wdt:P1258 ?rt . }
   OPTIONAL { ?item wdt:P1712 ?mc . }
+  OPTIONAL { ?item wdt:P4086 ?mal . }
+  OPTIONAL { ?item wdt:P8729 ?al . }
   OPTIONAL {
     ?item p:P444 ?stmt .
     ?stmt ps:P444 ?score .
@@ -262,6 +302,99 @@ SELECT ?imdb ?rt ?mc ?score ?by WHERE {
     ...parsed,
     imdbId: parsed.imdbId ?? safeImdbId,
   };
+}
+
+async function fetchAnilistGraphqlWithStatus(
+  query: string,
+  variables: Record<string, number>,
+): Promise<{ ok: true; payload: unknown } | { ok: false; payload: null }> {
+  try {
+    const endpointUrl = new URL(serverEnv.ANILIST_API_URL);
+    if (endpointUrl.protocol !== "https:") return { ok: false, payload: null };
+    const res = await fetch(endpointUrl.toString(), {
+      method: "POST",
+      headers: {
+        ...API_HEADERS,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      next: { revalidate: RATINGS_REVALIDATE_SECONDS },
+    });
+    if (!res.ok) return { ok: false, payload: null };
+    const payload: unknown = await res.json();
+    return { ok: true, payload };
+  } catch {
+    return { ok: false, payload: null };
+  }
+}
+
+async function fetchAnilistDualRating(
+  numericId: string,
+): Promise<{ ok: boolean; payload: unknown }> {
+  const id = Number.parseInt(numericId, 10);
+  if (!Number.isFinite(id) || id <= 0) return { ok: false, payload: null };
+  return fetchAnilistGraphqlWithStatus(ANILIST_DUAL_RATING_QUERY, { id });
+}
+
+async function fetchAnilistKnownRating(
+  anilistId: string | null,
+  malId: string | null,
+): Promise<ParsedAnilistRating | null> {
+  if (anilistId) {
+    const id = Number.parseInt(anilistId, 10);
+    if (Number.isFinite(id) && id > 0) {
+      const res = await fetchAnilistGraphqlWithStatus(ANILIST_SINGLE_BY_ID_QUERY, { id });
+      if (res.ok && res.payload && typeof res.payload === "object") {
+        const media = (res.payload as { data?: { Media?: unknown } }).data?.Media;
+        const parsed = parseAnilistRatingNode(media);
+        if (parsed) return parsed;
+      }
+    }
+  }
+  if (malId) {
+    const idMal = Number.parseInt(malId, 10);
+    if (Number.isFinite(idMal) && idMal > 0) {
+      const res = await fetchAnilistGraphqlWithStatus(ANILIST_SINGLE_BY_MAL_QUERY, { idMal });
+      if (res.ok && res.payload && typeof res.payload === "object") {
+        const media = (res.payload as { data?: { Media?: unknown } }).data?.Media;
+        const parsed = parseAnilistRatingNode(media);
+        if (parsed) return parsed;
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchKitsuRating(
+  malId: string | null,
+  anilistId: string | null,
+): Promise<{ score: string; url: string } | null> {
+  const headers: Record<string, string> = {
+    ...API_HEADERS,
+    Accept: "application/vnd.api+json",
+  };
+  if (malId) {
+    const url =
+      `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime` +
+      `&filter[externalId]=${encodeURIComponent(malId)}&include=item`;
+    const res = await fetchJsonWithStatus(url, headers);
+    if (res.ok) {
+      const parsed = parseKitsuMappingPayload(res.data);
+      if (parsed) return parsed;
+    }
+  }
+  if (anilistId) {
+    const url =
+      `https://kitsu.io/api/edge/mappings?filter[externalSite]=anilist/anime` +
+      `&filter[externalId]=${encodeURIComponent(anilistId)}&include=item`;
+    const res = await fetchJsonWithStatus(url, headers);
+    if (res.ok) {
+      const parsed = parseKitsuMappingPayload(res.data);
+      if (parsed) return parsed;
+    }
+  }
+  return null;
 }
 
 async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<string | null> {
@@ -290,45 +423,87 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
 
 /**
  * Aggregates live ratings for a single movie, series, or anime from IMDb,
- * Rotten Tomatoes (critics + audience), and Metacritic using TMDB external
- * IDs, Wikidata MediaWiki API (with SPARQL fallback), Cinemeta, OMDb (when
- * configured), and public Schema.org metadata — never requiring extra user keys.
+ * Rotten Tomatoes (critics + audience), Metacritic, MyAnimeList, AniList, and
+ * Kitsu using TMDB external IDs, Wikidata MediaWiki API (with SPARQL fallback),
+ * AniList GraphQL, Kitsu JSON:API, Cinemeta, OMDb (when configured), and public
+ * Schema.org metadata — never requiring extra user keys.
  */
 const loadAggregatedRatings = cache(
   async (source: string, kind: string, sourceId: string): Promise<OmdbRatings | null> => {
     if (source !== "tmdb" && source !== "anilist") return null;
 
+    const safeNumericId = NUMERIC_ID_RE.test(sourceId.trim()) ? sourceId.trim() : null;
+
     let tmdbImdbId: string | null = null;
     let tmdbWikidataId: string | null = null;
-    if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
-      const numericId = Number.parseInt(sourceId, 10);
-      if (Number.isFinite(numericId)) {
-        const ext = await getExternalIds(numericId, kind).catch(() => ({
-          imdbId: null,
-          wikidataId: null,
-        }));
-        tmdbImdbId = ext.imdbId;
-        tmdbWikidataId = ext.wikidataId;
+    let wiki: ParsedWikidataMetadata;
+    let anilistDualRes: { ok: boolean; payload: unknown } = { ok: true, payload: null };
+
+    if (source === "tmdb") {
+      if (kind === "movie" || kind === "tv") {
+        const numericId = Number.parseInt(sourceId, 10);
+        if (Number.isFinite(numericId)) {
+          const ext = await getExternalIds(numericId, kind).catch(() => ({
+            imdbId: null,
+            wikidataId: null,
+          }));
+          tmdbImdbId = ext.imdbId;
+          tmdbWikidataId = ext.wikidataId;
+        }
       }
+      wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
+    } else {
+      const [wikiRes, alDual] = await Promise.all([
+        resolveWikidataMetadata(source, kind, sourceId, null, null),
+        safeNumericId
+          ? fetchAnilistDualRating(safeNumericId)
+          : Promise.resolve({ ok: true, payload: null }),
+      ]);
+      wiki = wikiRes;
+      anilistDualRes = alDual;
     }
 
-    const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
     const imdbId = wiki.imdbId ?? tmdbImdbId;
+    const preAnilist =
+      source === "anilist"
+        ? parseAnilistDualQueryPayload(anilistDualRes.payload, wiki.anilistId)
+        : null;
+    const resolvedAnilistId =
+      source === "anilist" ? (preAnilist?.anilistId ?? wiki.anilistId) : wiki.anilistId;
+    const resolvedMalId =
+      source === "anilist"
+        ? (preAnilist?.malId ?? wiki.malId ?? (!anilistDualRes.ok ? safeNumericId : null))
+        : wiki.malId;
 
     const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;
     const mcUrl = wiki.mcId ? `https://www.metacritic.com/${wiki.mcId}/` : null;
     const imdbUrl =
       imdbId && IMDB_ID_RE.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null;
 
-    const [omdb, cinemetaImdb, rtHtml, mcHtml] = await Promise.all([
+    const [omdb, cinemetaImdb, rtHtml, mcHtml, tmdbAnilist, malHtml, kitsu] = await Promise.all([
       imdbId ? getOmdbRatings(imdbId).catch(() => null) : Promise.resolve(null),
       imdbId ? fetchCinemetaImdbRating(imdbId, kind) : Promise.resolve(null),
       rtUrl ? fetchTextSafe(rtUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
       mcUrl ? fetchTextSafe(mcUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+      source === "tmdb" && (resolvedAnilistId || resolvedMalId)
+        ? fetchAnilistKnownRating(resolvedAnilistId, resolvedMalId)
+        : Promise.resolve(null),
+      resolvedMalId
+        ? fetchTextSafe(`https://myanimelist.net/anime/${resolvedMalId}`, PUBLIC_WEB_HEADERS)
+        : Promise.resolve(null),
+      resolvedMalId || resolvedAnilistId
+        ? fetchKitsuRating(resolvedMalId, resolvedAnilistId)
+        : Promise.resolve(null),
     ]);
 
     const rtParsed = rtHtml ? parseRottenTomatoesHtml(rtHtml) : { critics: null, audience: null };
     const mcParsed = mcHtml ? parseMetacriticHtml(mcHtml) : null;
+    const anilistNode = preAnilist ?? tmdbAnilist;
+    const malScore = malHtml ? parseMyAnimeListHtml(malHtml) : null;
+    const malUrl =
+      malScore && resolvedMalId ? `https://myanimelist.net/anime/${resolvedMalId}` : null;
+    const anilistScore = anilistNode?.score ?? null;
+    const anilistUrl = anilistScore ? (anilistNode?.url ?? null) : null;
 
     const ratings: OmdbRatings = {
       imdb: cinemetaImdb ?? omdb?.imdb ?? wiki.scores.imdb ?? null,
@@ -339,6 +514,12 @@ const loadAggregatedRatings = cache(
       rottenTomatoesUrl: rtUrl,
       metacritic: mcParsed ?? omdb?.metacritic ?? wiki.scores.metacritic ?? null,
       metacriticUrl: mcUrl,
+      myAnimeList: malScore,
+      myAnimeListUrl: malUrl,
+      anilist: anilistScore,
+      anilistUrl,
+      kitsu: kitsu?.score ?? null,
+      kitsuUrl: kitsu?.url ?? null,
     };
 
     return hasAnyExternalRating(ratings) ? ratings : null;

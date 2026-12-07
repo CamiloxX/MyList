@@ -1230,7 +1230,10 @@
     "rtCriticsOnlyTooltip": "Rotten Tomatoes: {critics}% crítica",
     "rtBothTooltip": "Rotten Tomatoes: {critics}% crítica · {audience}% audiencia",
     "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audiencia",
-    "metacriticTooltip": "Metacritic: {score} / 100"
+    "metacriticTooltip": "Metacritic: {score} / 100",
+    "malTooltip": "MyAnimeList: {score} / 10",
+    "anilistTooltip": "AniList: {score}% aprobación",
+    "kitsuTooltip": "Kitsu: {score}% comunidad"
   },
   "credits": {
     "castTitle": "Reparto principal",
