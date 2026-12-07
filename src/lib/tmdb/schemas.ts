@@ -93,6 +93,7 @@ export const tmdbGenreListResponseSchema = z.object({
 /** Subset of /external_ids we care about. TMDB returns more fields. */
 export const tmdbExternalIdsSchema = z.object({
   imdb_id: z.string().nullable().optional(),
+  wikidata_id: z.string().nullable().optional(),
 });
 
 /** A streaming provider entry from /watch/providers/{movie|tv}. */

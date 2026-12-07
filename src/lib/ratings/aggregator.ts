@@ -2,7 +2,7 @@ import "server-only";
 
 import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
-import { getImdbId } from "@/lib/tmdb/discover";
+import { getExternalIds } from "@/lib/tmdb/discover";
 import {
   hasAnyExternalRating,
   IMDB_ID_RE,
@@ -11,12 +11,14 @@ import {
   parseRottenTomatoesHtml,
   parseTenScaleScore,
   parseWikidataBindings,
+  parseWikidataEntities,
+  WIKIDATA_QID_RE,
   type WikidataBinding,
 } from "./parsers";
 
 /** Revalidate external aggregator scores once per week. */
 const RATINGS_REVALIDATE_SECONDS = 60 * 60 * 24 * 7;
-const FETCH_TIMEOUT_MS = 3500;
+const FETCH_TIMEOUT_MS = 5500;
 
 const PUBLIC_WEB_HEADERS: Record<string, string> = {
   "User-Agent": "Mozilla/5.0 (compatible; MyListMetadata/1.0; +https://my-list-henna.vercel.app)",
@@ -24,7 +26,7 @@ const PUBLIC_WEB_HEADERS: Record<string, string> = {
 };
 
 const API_HEADERS: Record<string, string> = {
-  "User-Agent": "MyListMetadata/1.0 (+https://my-list-henna.vercel.app)",
+  "User-Agent": "MyList/1.0 (https://my-list-henna.vercel.app; github.com/CamiloxX/MyList)",
   Accept: "application/json",
 };
 
@@ -56,11 +58,98 @@ async function fetchJsonSafe(url: string, headers: Record<string, string>): Prom
   }
 }
 
+async function searchWikidataQids(statementQuery: string): Promise<string[]> {
+  const url =
+    `https://www.wikidata.org/w/api.php?action=query&list=search` +
+    `&srsearch=${encodeURIComponent(statementQuery)}&srlimit=3&format=json`;
+  const raw = await fetchJsonSafe(url, API_HEADERS);
+  if (!raw || typeof raw !== "object") return [];
+  const search = (raw as { query?: { search?: unknown } }).query?.search;
+  if (!Array.isArray(search)) return [];
+  const qids: string[] = [];
+  for (const row of search) {
+    if (!row || typeof row !== "object") continue;
+    const title = (row as { title?: unknown }).title;
+    if (typeof title === "string" && WIKIDATA_QID_RE.test(title) && !qids.includes(title)) {
+      qids.push(title);
+    }
+  }
+  return qids;
+}
+
+async function fetchWikidataEntities(qids: ReadonlyArray<string>) {
+  if (qids.length === 0) return null;
+  const url =
+    `https://www.wikidata.org/w/api.php?action=wbgetentities` +
+    `&ids=${encodeURIComponent(qids.join("|"))}&props=claims&format=json`;
+  const raw = await fetchJsonSafe(url, API_HEADERS);
+  if (!raw || typeof raw !== "object") return null;
+  return parseWikidataEntities(raw, qids);
+}
+
+async function resolveViaMediaWikiApi(
+  source: string,
+  kind: string,
+  safeNumericId: string | null,
+  safeImdbId: string | null,
+  preResolvedWikidataId: string | null,
+): Promise<ParsedWikidataMetadata | null> {
+  let qids: string[] =
+    preResolvedWikidataId && WIKIDATA_QID_RE.test(preResolvedWikidataId)
+      ? [preResolvedWikidataId]
+      : [];
+
+  if (qids.length === 0 && safeNumericId) {
+    if (source === "anilist") {
+      qids = await searchWikidataQids(`haswbstatement:P8729=${safeNumericId}`);
+    } else if (source === "tmdb" && kind === "movie") {
+      qids = await searchWikidataQids(`haswbstatement:P4947=${safeNumericId}`);
+    } else if (source === "tmdb" && kind === "tv") {
+      qids = await searchWikidataQids(`haswbstatement:P4983=${safeNumericId}`);
+    }
+  }
+
+  if (qids.length === 0 && safeImdbId) {
+    qids = await searchWikidataQids(`haswbstatement:P345=${safeImdbId}`);
+  }
+
+  if (qids.length === 0) return null;
+
+  const primary = await fetchWikidataEntities(qids.slice(0, 3));
+  if (!primary) return null;
+
+  let merged: ParsedWikidataMetadata = {
+    imdbId: primary.imdbId ?? safeImdbId,
+    rtId: primary.rtId,
+    mcId: primary.mcId,
+    scores: { ...primary.scores },
+  };
+
+  if ((!merged.rtId || !merged.mcId) && primary.parentQids.length > 0) {
+    const parents = await fetchWikidataEntities(primary.parentQids.slice(0, 3));
+    if (parents) {
+      merged = {
+        imdbId: merged.imdbId ?? parents.imdbId,
+        rtId: merged.rtId ?? parents.rtId,
+        mcId: merged.mcId ?? parents.mcId,
+        scores: {
+          imdb: merged.scores.imdb ?? parents.scores.imdb,
+          rottenTomatoes: merged.scores.rottenTomatoes ?? parents.scores.rottenTomatoes,
+          metacritic: merged.scores.metacritic ?? parents.scores.metacritic,
+        },
+      };
+    }
+  }
+
+  return merged.rtId || merged.mcId || merged.imdbId ? merged : null;
+}
+
 async function resolveWikidataMetadata(
   source: string,
   kind: string,
   sourceId: string,
   preResolvedImdbId: string | null,
+  preResolvedWikidataId: string | null,
 ): Promise<ParsedWikidataMetadata> {
   const empty: ParsedWikidataMetadata = {
     imdbId: preResolvedImdbId,
@@ -77,6 +166,15 @@ async function resolveWikidataMetadata(
   const safeNumericId = /^\d+$/.test(trimmedId) ? trimmedId : null;
   const safeImdbId =
     preResolvedImdbId && IMDB_ID_RE.test(preResolvedImdbId) ? preResolvedImdbId : null;
+
+  const apiResolved = await resolveViaMediaWikiApi(
+    source,
+    kind,
+    safeNumericId,
+    safeImdbId,
+    preResolvedWikidataId,
+  );
+  if (apiResolved) return apiResolved;
 
   const clauses: string[] = [];
   if (source === "tmdb" && safeNumericId) {
@@ -151,8 +249,8 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
 /**
  * Aggregates live ratings for a single movie, series, or anime from IMDb,
  * Rotten Tomatoes (critics + audience), and Metacritic using TMDB external
- * IDs, Wikidata SPARQL links, Cinemeta, OMDb (when configured), and public
- * Schema.org metadata — never requiring extra user API keys.
+ * IDs, Wikidata MediaWiki API (with SPARQL fallback), Cinemeta, OMDb (when
+ * configured), and public Schema.org metadata — never requiring extra user keys.
  */
 export async function getAggregatedRatings(
   source: string,
@@ -162,14 +260,20 @@ export async function getAggregatedRatings(
   if (source !== "tmdb" && source !== "anilist") return null;
 
   let tmdbImdbId: string | null = null;
+  let tmdbWikidataId: string | null = null;
   if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
     const numericId = Number.parseInt(sourceId, 10);
     if (Number.isFinite(numericId)) {
-      tmdbImdbId = await getImdbId(numericId, kind).catch(() => null);
+      const ext = await getExternalIds(numericId, kind).catch(() => ({
+        imdbId: null,
+        wikidataId: null,
+      }));
+      tmdbImdbId = ext.imdbId;
+      tmdbWikidataId = ext.wikidataId;
     }
   }
 
-  const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId);
+  const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
   const imdbId = wiki.imdbId ?? tmdbImdbId;
 
   const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;

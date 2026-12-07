@@ -3,6 +3,7 @@ import type { OmdbRatings } from "@/lib/omdb/schemas";
 export const IMDB_ID_RE = /^tt\d{5,12}$/;
 export const RT_ID_RE = /^(m|tv)\/[a-z0-9_-]+$/i;
 export const MC_ID_RE = /^(movie|tv)\/[a-z0-9-]+$/i;
+export const WIKIDATA_QID_RE = /^Q\d+$/;
 
 export type WikidataBinding = Record<string, { value?: string } | undefined>;
 
@@ -97,6 +98,129 @@ export function parseWikidataBindings(
   }
 
   return { imdbId, rtId, mcId, scores };
+}
+
+type RawClaimStatement = {
+  rank?: unknown;
+  mainsnak?: {
+    datavalue?: {
+      value?: unknown;
+    };
+  };
+  qualifiers?: Record<string, Array<{ datavalue?: { value?: unknown } }> | undefined>;
+};
+
+function readClaimsMap(entity: unknown): Record<string, RawClaimStatement[] | undefined> | null {
+  if (!entity || typeof entity !== "object") return null;
+  const claims = (entity as { claims?: unknown }).claims;
+  if (!claims || typeof claims !== "object") return null;
+  return claims as Record<string, RawClaimStatement[] | undefined>;
+}
+
+function activeStatements(statements: ReadonlyArray<RawClaimStatement> | undefined) {
+  if (!statements || statements.length === 0) return [];
+  const filtered = statements.filter((stmt) => stmt && stmt.rank !== "deprecated");
+  // Wikidata gives canonical/updated external slugs "preferred" rank over legacy "normal" entries.
+  return filtered.sort((a, b) => {
+    const scoreA = a.rank === "preferred" ? 0 : 1;
+    const scoreB = b.rank === "preferred" ? 0 : 1;
+    return scoreA - scoreB;
+  });
+}
+
+function readFirstStringClaim(
+  claims: Record<string, RawClaimStatement[] | undefined>,
+  prop: string,
+  pattern: RegExp,
+  stripSlashes = false,
+): string | null {
+  for (const stmt of activeStatements(claims[prop])) {
+    const rawVal = stmt.mainsnak?.datavalue?.value;
+    if (typeof rawVal !== "string") continue;
+    const cleaned = stripSlashes ? rawVal.trim().replace(/^\/+|\/+$/g, "") : rawVal.trim();
+    if (pattern.test(cleaned)) return cleaned;
+  }
+  return null;
+}
+
+function readEntityValueId(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const id = (value as { id?: unknown }).id;
+  return typeof id === "string" && WIKIDATA_QID_RE.test(id) ? id : null;
+}
+
+/**
+ * Normalizes Wikidata MediaWiki `wbgetentities` JSON (`props=claims`) into
+ * external platform identifiers (IMDb, Rotten Tomatoes, Metacritic), P444
+ * fallback scores, and parent entity QIDs (`P179`, `P361`, `P144`) so anime
+ * season entries can fall back to their parent series.
+ */
+export function parseWikidataEntities(
+  payload: unknown,
+  orderedQids?: ReadonlyArray<string>,
+): ParsedWikidataMetadata & { parentQids: string[] } {
+  let imdbId: string | null = null;
+  let rtId: string | null = null;
+  let mcId: string | null = null;
+  const parentQids: string[] = [];
+  const scores: WikidataScoreMap = {
+    imdb: null,
+    rottenTomatoes: null,
+    metacritic: null,
+  };
+
+  if (!payload || typeof payload !== "object") {
+    return { imdbId, rtId, mcId, scores, parentQids };
+  }
+
+  const entities = (payload as { entities?: unknown }).entities;
+  if (!entities || typeof entities !== "object") {
+    return { imdbId, rtId, mcId, scores, parentQids };
+  }
+
+  const entityMap = entities as Record<string, unknown>;
+  const keys = orderedQids && orderedQids.length > 0 ? orderedQids : Object.keys(entityMap);
+
+  for (const qid of keys) {
+    const claims = readClaimsMap(entityMap[qid]);
+    if (!claims) continue;
+
+    if (!imdbId) {
+      imdbId = readFirstStringClaim(claims, "P345", IMDB_ID_RE);
+    }
+    if (!rtId) {
+      rtId = readFirstStringClaim(claims, "P1258", RT_ID_RE, true);
+    }
+    if (!mcId) {
+      mcId = readFirstStringClaim(claims, "P1712", MC_ID_RE, true);
+    }
+
+    for (const stmt of activeStatements(claims.P444)) {
+      const scoreRaw = stmt.mainsnak?.datavalue?.value;
+      if (typeof scoreRaw !== "string") continue;
+      const byQid = readEntityValueId(stmt.qualifiers?.P447?.[0]?.datavalue?.value);
+      if (!byQid) continue;
+
+      if (byQid === WIKIDATA_SOURCE_QIDS.imdb && !scores.imdb) {
+        scores.imdb = parseTenScaleScore(scoreRaw);
+      } else if (byQid === WIKIDATA_SOURCE_QIDS.rottenTomatoes && !scores.rottenTomatoes) {
+        scores.rottenTomatoes = parseHundredScaleScore(scoreRaw);
+      } else if (byQid === WIKIDATA_SOURCE_QIDS.metacritic && !scores.metacritic) {
+        scores.metacritic = parseHundredScaleScore(scoreRaw);
+      }
+    }
+
+    for (const prop of ["P179", "P361", "P144"] as const) {
+      for (const stmt of activeStatements(claims[prop])) {
+        const parentQid = readEntityValueId(stmt.mainsnak?.datavalue?.value);
+        if (parentQid && !parentQids.includes(parentQid)) {
+          parentQids.push(parentQid);
+        }
+      }
+    }
+  }
+
+  return { imdbId, rtId, mcId, scores, parentQids };
 }
 
 /**

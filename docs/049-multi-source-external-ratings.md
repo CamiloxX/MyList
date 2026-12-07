@@ -4,9 +4,10 @@
 
 ## Qué se hizo
 
-1. **Agregador de calificaciones sin depender de una sola clave (`src/lib/ratings/parsers.ts`, `src/lib/ratings/aggregator.ts`, `src/lib/omdb/schemas.ts`)**:
-   - Creado `getAggregatedRatings(source, kind, sourceId)` para resolver automáticamente enlaces de **Wikidata SPARQL** (`P345` IMDb, `P1258` Rotten Tomatoes, `P1712` Metacritic y fallback `P444`) a partir de títulos de **TMDB** (películas/series) y **AniList** (anime, incluyendo relación con su obra principal).
-   - Recolecta en paralelo y cachea por 7 días (`revalidate: 604800`, timeout de `3,5 s`):
+1. **Agregador de calificaciones sin depender de una sola clave (`src/lib/ratings/parsers.ts`, `src/lib/ratings/aggregator.ts`, `src/lib/omdb/schemas.ts`, `src/lib/tmdb/discover.ts`)**:
+   - Extendido `getExternalIds` en TMDB para extraer tanto `imdb_id` como `wikidata_id`.
+   - Actualizado `getAggregatedRatings(source, kind, sourceId)` para resolver fichas mediante **Wikidata MediaWiki API** (`wbgetentities` + búsqueda `haswbstatement` con soporte de rangos `preferred`/`normal`/`deprecated` y herencia desde obra padre en aniList) dejando **Wikidata SPARQL** solo como respaldo.
+   - Recolecta en paralelo y cachea por 7 días (`revalidate: 604800`, timeout de `5,5 s`):
      - **IMDb** (`1–10`) vía OMDb (si existe `OMDB_API_KEY`) o **Cinemeta**.
      - **Rotten Tomatoes** (`%` Crítica *Tomatometer* y `%` Audiencia *Popcornmeter*).
      - **Metacritic** (*Metascore* `0–100` vía JSON-LD `AggregateRating`).
@@ -19,7 +20,7 @@
 3. **Integrado en todas las vistas de detalle (`desktop-series-detail.tsx`, `desktop-title-preview.tsx`, `library/[id]/page.tsx`)**:
    - Reemplaza la estrella genérica cuando existen calificaciones externas reales (manteniendo la estrella como fallback si el título no tiene fuentes externas).
    - Ajustado además el encabezado `Historial` + `WatchEntryTrigger` en `desktop-series-detail.tsx` con `flex-wrap` para evitar desborde en pantallas estrechas (`390 px`).
-   - Service Worker incrementado a `v17`.
+   - Service Worker incrementado a `v18`.
 
 ## Por qué
 

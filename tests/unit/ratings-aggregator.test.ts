@@ -4,6 +4,7 @@ import {
   parseMetacriticHtml,
   parseRottenTomatoesHtml,
   parseWikidataBindings,
+  parseWikidataEntities,
 } from "@/lib/ratings/parsers";
 
 describe("parseWikidataBindings", () => {
@@ -50,6 +51,64 @@ describe("parseWikidataBindings", () => {
     expect(parsed.imdbId).toBeNull();
     expect(parsed.rtId).toBeNull();
     expect(parsed.mcId).toBeNull();
+  });
+});
+
+describe("parseWikidataEntities", () => {
+  it("skips deprecated statements, prefers preferred/normal ranks, and extracts P444 scores", () => {
+    const parsed = parseWikidataEntities(
+      {
+        entities: {
+          Q1079: {
+            claims: {
+              P345: [{ rank: "normal", mainsnak: { datavalue: { value: "tt0903747" } } }],
+              P1258: [
+                { rank: "deprecated", mainsnak: { datavalue: { value: "tv/breaking-bad" } } },
+                { rank: "normal", mainsnak: { datavalue: { value: "tv/breaking_bad" } } },
+              ],
+              P1712: [{ rank: "normal", mainsnak: { datavalue: { value: "/tv/breaking-bad/" } } }],
+              P444: [
+                {
+                  rank: "normal",
+                  mainsnak: { datavalue: { value: "96%" } },
+                  qualifiers: {
+                    P447: [{ datavalue: { value: { id: "Q105584" } } }],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+      ["Q1079"],
+    );
+
+    expect(parsed).toEqual({
+      imdbId: "tt0903747",
+      rtId: "tv/breaking_bad",
+      mcId: "tv/breaking-bad",
+      scores: {
+        imdb: null,
+        rottenTomatoes: "96",
+        metacritic: null,
+      },
+      parentQids: [],
+    });
+  });
+
+  it("extracts parent series QIDs from P179 and P361 statements", () => {
+    const parsed = parseWikidataEntities({
+      entities: {
+        Q130377145: {
+          claims: {
+            P179: [{ rank: "normal", mainsnak: { datavalue: { value: { id: "Q115792176" } } } }],
+            P361: [{ rank: "deprecated", mainsnak: { datavalue: { value: { id: "Q99999" } } } }],
+          },
+        },
+      },
+    });
+
+    expect(parsed.parentQids).toEqual(["Q115792176"]);
   });
 });
 

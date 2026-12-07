@@ -216,17 +216,38 @@ export async function getWatchProvidersForTitle(
   };
 }
 
+export type TmdbExternalIds = {
+  imdbId: string | null;
+  wikidataId: string | null;
+};
+
+/**
+ * Resolves IMDb and Wikidata IDs for a TMDB title. Cached for a week — these
+ * never change once assigned.
+ */
+export async function getExternalIds(
+  tmdbId: number,
+  kind: "movie" | "tv",
+): Promise<TmdbExternalIds> {
+  const raw = await tmdbFetch<unknown>(`/${kind}/${tmdbId}/external_ids`, {
+    revalidate: 60 * 60 * 24 * 7,
+  });
+  const parsed = tmdbExternalIdsSchema.safeParse(raw);
+  if (!parsed.success) return { imdbId: null, wikidataId: null };
+  const rawImdb = parsed.data.imdb_id?.trim();
+  const rawWikidata = parsed.data.wikidata_id?.trim();
+  return {
+    imdbId: rawImdb && rawImdb !== "N/A" ? rawImdb : null,
+    wikidataId: rawWikidata && /^Q\d+$/.test(rawWikidata) ? rawWikidata : null,
+  };
+}
+
 /**
  * Resolves the IMDb id for a TMDB title. Used to enrich Discover cards with
  * Rotten Tomatoes / IMDb ratings via OMDb. Cached for a week — these never
  * change once assigned.
  */
 export async function getImdbId(tmdbId: number, kind: "movie" | "tv"): Promise<string | null> {
-  const raw = await tmdbFetch<unknown>(`/${kind}/${tmdbId}/external_ids`, {
-    revalidate: 60 * 60 * 24 * 7,
-  });
-  const parsed = tmdbExternalIdsSchema.safeParse(raw);
-  if (!parsed.success) return null;
-  const value = parsed.data.imdb_id;
-  return value && value !== "N/A" ? value : null;
+  const { imdbId } = await getExternalIds(tmdbId, kind);
+  return imdbId;
 }
