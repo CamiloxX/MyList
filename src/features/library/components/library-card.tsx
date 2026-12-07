@@ -2,6 +2,7 @@ import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { AddToListButton } from "@/features/lists/components/add-to-list-button";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import type { Database } from "@/types/database";
 import type { MediaStatus } from "../status";
 import { PosterTransitionLink } from "./poster-transition-link";
@@ -12,18 +13,21 @@ type MediaItem = Database["public"]["Tables"]["media_items"]["Row"];
 
 export async function LibraryCard({ item }: { item: MediaItem }) {
   const t = await getTranslations();
+  const posterSrc = normalizePosterSrc(item.poster_url);
+
   return (
     <article className="flex gap-4 rounded-xl border bg-card p-3 shadow-sm">
       <PosterTransitionLink
         href={`/library/${item.id}`}
         className="relative aspect-[2/3] w-20 shrink-0 overflow-hidden rounded-md bg-muted"
       >
-        {item.poster_url ? (
+        {posterSrc ? (
           <Image
-            src={item.poster_url}
+            src={posterSrc}
             alt={t("posters.alt", { title: item.title })}
             fill
             sizes="80px"
+            unoptimized={!isNextImageOptimizable(posterSrc)}
             className="object-cover"
             style={{ viewTransitionName: `poster-${item.id}` }}
           />

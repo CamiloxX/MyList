@@ -267,7 +267,10 @@
       "confirmPasswordRequired": "Confirm your password",
       "notSignedIn": "Sign in first",
       "noEmailOnAccount": "Your account has no email associated",
-      "updatePasswordFailed": "We couldn't update your password"
+      "updatePasswordFailed": "We couldn't update your password",
+      "networkError": "We couldn't reach the server. Check your connection and try again.",
+      "unexpectedError": "A temporary problem occurred while signing in. Please try again.",
+      "appUpdatedReloading": "A new version is available. Reloading the page…"
     }
   },
   "library": {

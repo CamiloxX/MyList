@@ -30,7 +30,9 @@ export type AuthErrorKey =
   | "confirmPasswordRequired"
   | "notSignedIn"
   | "noEmailOnAccount"
-  | "updatePasswordFailed";
+  | "updatePasswordFailed"
+  | "networkError"
+  | "unexpectedError";
 
 export type ActionFailure = {
   ok: false;
@@ -78,18 +80,23 @@ export async function signIn(input: LoginInput): Promise<SignInResult> {
     };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: parsed.data.email,
-    password: parsed.data.password,
-  });
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signInWithPassword({
+      email: parsed.data.email,
+      password: parsed.data.password,
+    });
 
-  if (error) {
-    console.warn("[signIn] supabase error:", error.message, error.status);
-    return { ok: false, errorKey: translateAuthErrorKey(error.message) };
+    if (error) {
+      console.warn("[signIn] supabase error:", error.message, error.status);
+      return { ok: false, errorKey: translateAuthErrorKey(error.message) };
+    }
+
+    return { ok: true, redirectTo: "/library" };
+  } catch (err) {
+    console.error("[signIn] unexpected error:", err);
+    return { ok: false, errorKey: "unexpectedError" };
   }
-
-  return { ok: true, redirectTo: "/library" };
 }
 
 export async function signUp(input: RegisterInput): Promise<SignUpResult> {
@@ -102,31 +109,36 @@ export async function signUp(input: RegisterInput): Promise<SignUpResult> {
     };
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: {
-      data: { display_name: parsed.data.displayName },
-    },
-  });
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.signUp({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      options: {
+        data: { display_name: parsed.data.displayName },
+      },
+    });
 
-  if (error) {
-    console.warn("[signUp] supabase error:", error.message, error.status);
-    // Don't reveal whether the email already has an account (enumeration).
-    // Treat an "already registered" error as the same neutral outcome as a
-    // fresh signup — the confirmation email is the only side channel.
-    if (error.message.toLowerCase().includes("user already registered")) {
-      return { ok: true, status: "confirmation_sent" };
+    if (error) {
+      console.warn("[signUp] supabase error:", error.message, error.status);
+      // Don't reveal whether the email already has an account (enumeration).
+      // Treat an "already registered" error as the same neutral outcome as a
+      // fresh signup — the confirmation email is the only side channel.
+      if (error.message.toLowerCase().includes("user already registered")) {
+        return { ok: true, status: "confirmation_sent" };
+      }
+      return { ok: false, errorKey: translateAuthErrorKey(error.message) };
     }
-    return { ok: false, errorKey: translateAuthErrorKey(error.message) };
-  }
 
-  if (data.session) {
-    return { ok: true, status: "signed_in", redirectTo: "/library" };
-  }
+    if (data.session) {
+      return { ok: true, status: "signed_in", redirectTo: "/library" };
+    }
 
-  return { ok: true, status: "confirmation_sent" };
+    return { ok: true, status: "confirmation_sent" };
+  } catch (err) {
+    console.error("[signUp] unexpected error:", err);
+    return { ok: false, errorKey: "unexpectedError" };
+  }
 }
 
 export async function signOut(): Promise<void> {
@@ -136,27 +148,32 @@ export async function signOut(): Promise<void> {
 }
 
 export async function signInWithGoogle(): Promise<SignInResult> {
-  const supabase = await createClient();
-  const headerList = await headers();
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host") ?? "localhost:3000";
-  const protocol =
-    headerList.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const origin = `${protocol}://${host}`;
+  try {
+    const supabase = await createClient();
+    const headerList = await headers();
+    const host = headerList.get("x-forwarded-host") ?? headerList.get("host") ?? "localhost:3000";
+    const protocol =
+      headerList.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+    const origin = `${protocol}://${host}`;
 
-  const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
-    options: {
-      redirectTo: `${origin}/auth/callback?next=/library`,
-      queryParams: { access_type: "offline", prompt: "consent" },
-    },
-  });
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${origin}/auth/callback?next=/library`,
+        queryParams: { access_type: "offline", prompt: "consent" },
+      },
+    });
 
-  if (error || !data.url) {
-    console.warn("[signInWithGoogle] error:", error?.message);
+    if (error || !data.url) {
+      console.warn("[signInWithGoogle] error:", error?.message);
+      return { ok: false, errorKey: "googleConnect" };
+    }
+
+    return { ok: true, redirectTo: data.url };
+  } catch (err) {
+    console.error("[signInWithGoogle] unexpected error:", err);
     return { ok: false, errorKey: "googleConnect" };
   }
-
-  return { ok: true, redirectTo: data.url };
 }
 
 function translateAuthErrorKey(message: string): AuthErrorKey {

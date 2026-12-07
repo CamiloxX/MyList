@@ -36,6 +36,10 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
+        hostname: "img.anili.st",
+      },
+      {
+        protocol: "https",
         hostname: "kefozbpfdbcdtsykbhws.supabase.co",
         pathname: "/storage/v1/object/public/**",
       },

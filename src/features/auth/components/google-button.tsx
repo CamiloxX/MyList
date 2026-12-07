@@ -5,6 +5,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 import { GoogleGlyph } from "@/components/brand/google-glyph";
 import { signInWithGoogle } from "../actions";
+import { isStaleDeploymentError } from "../utils";
 
 /**
  * "Sign in with Google" pill button styled to match the auth design:
@@ -18,13 +19,23 @@ export function GoogleButton({ label }: { label?: string }) {
 
   const handleClick = () => {
     startTransition(async () => {
-      const result = await signInWithGoogle();
-      if (!result.ok) {
-        toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.googleConnect"));
-        return;
+      try {
+        const result = await signInWithGoogle();
+        if (!result.ok) {
+          toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.googleConnect"));
+          return;
+        }
+        // External navigation to Google's consent screen.
+        window.location.href = result.redirectTo;
+      } catch (error) {
+        if (isStaleDeploymentError(error)) {
+          toast.info(t("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        console.error("[GoogleButton] signInWithGoogle failed:", error);
+        toast.error(t("auth.errors.networkError"));
       }
-      // External navigation to Google's consent screen.
-      window.location.href = result.redirectTo;
     });
   };
 

@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { ImdbWordmark, TomatoIcon } from "@/features/discover/components/score-icons";
 import { PosterTransitionLink } from "@/features/library/components/poster-transition-link";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { cn } from "@/lib/utils";
 import { RATINGS_COOKIE } from "../ratings-prefs";
@@ -20,16 +21,18 @@ import type { PosterItem } from "../types";
 export async function PosterCard({ item }: { item: PosterItem }) {
   const t = await getTranslations();
   const showRatings = (await cookies()).get(RATINGS_COOKIE)?.value !== "0";
+  const posterSrc = normalizePosterSrc(item.posterUrl);
 
   const body = (
     <>
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border bg-muted shadow-sm">
-        {item.posterUrl ? (
+        {posterSrc ? (
           <Image
-            src={item.posterUrl}
+            src={posterSrc}
             alt={t("posters.alt", { title: item.title })}
             fill
             sizes="(max-width: 768px) 40vw, 180px"
+            unoptimized={!isNextImageOptimizable(posterSrc)}
             className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
           />
         ) : (

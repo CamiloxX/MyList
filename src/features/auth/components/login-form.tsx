@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Link, useRouter } from "@/i18n/navigation";
 import { signIn } from "../actions";
 import { type LoginInput, loginSchema } from "../schemas";
+import { isStaleDeploymentError } from "../utils";
 import { GoogleButton } from "./google-button";
 
 /**
@@ -34,21 +35,31 @@ export function LoginForm() {
 
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {
-      const result = await signIn(values);
-      if (result.ok) {
-        router.replace(result.redirectTo as "/library");
-        router.refresh();
-        return;
-      }
-      toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
-      if (result.fieldErrors) {
-        for (const [field, key] of Object.entries(result.fieldErrors)) {
-          if (key) {
-            setError(field as keyof LoginInput, {
-              message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
-            });
+      try {
+        const result = await signIn(values);
+        if (result.ok) {
+          router.replace(result.redirectTo as "/library");
+          router.refresh();
+          return;
+        }
+        toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
+        if (result.fieldErrors) {
+          for (const [field, key] of Object.entries(result.fieldErrors)) {
+            if (key) {
+              setError(field as keyof LoginInput, {
+                message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
+              });
+            }
           }
         }
+      } catch (error) {
+        if (isStaleDeploymentError(error)) {
+          toast.info(t("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        console.error("[LoginForm] signIn failed:", error);
+        toast.error(t("auth.errors.networkError"));
       }
     });
   });

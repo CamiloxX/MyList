@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Link, useRouter } from "@/i18n/navigation";
 import { signUp } from "../actions";
 import { type RegisterInput, registerSchema } from "../schemas";
+import { isStaleDeploymentError } from "../utils";
 import { GoogleButton } from "./google-button";
 
 export function RegisterForm() {
@@ -29,31 +30,41 @@ export function RegisterForm() {
 
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {
-      const result = await signUp(values);
+      try {
+        const result = await signUp(values);
 
-      if (!result.ok) {
-        toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
-        if (result.fieldErrors) {
-          for (const [field, key] of Object.entries(result.fieldErrors)) {
-            if (key) {
-              setError(field as keyof RegisterInput, {
-                message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
-              });
+        if (!result.ok) {
+          toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
+          if (result.fieldErrors) {
+            for (const [field, key] of Object.entries(result.fieldErrors)) {
+              if (key) {
+                setError(field as keyof RegisterInput, {
+                  message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
+                });
+              }
             }
           }
+          return;
         }
-        return;
-      }
 
-      if (result.status === "signed_in") {
-        toast.success(t("auth.register.successToast"));
-        router.replace(result.redirectTo as "/library");
-        router.refresh();
-        return;
-      }
+        if (result.status === "signed_in") {
+          toast.success(t("auth.register.successToast"));
+          router.replace(result.redirectTo as "/library");
+          router.refresh();
+          return;
+        }
 
-      setConfirmationSent(true);
-      toast.success(t("auth.register.confirmationSentToast"));
+        setConfirmationSent(true);
+        toast.success(t("auth.register.confirmationSentToast"));
+      } catch (error) {
+        if (isStaleDeploymentError(error)) {
+          toast.info(t("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        console.error("[RegisterForm] signUp failed:", error);
+        toast.error(t("auth.errors.networkError"));
+      }
     });
   });
 
