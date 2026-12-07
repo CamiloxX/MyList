@@ -412,6 +412,7 @@
     "title": "Discover",
     "subtitle": "Browse movies, series and anime to watch next.",
     "emptyResults": "Nothing matches those filters.",
+    "viewDetail": "View details",
     "tabs": {
       "aria": "Discovery mode",
       "trending": "Trending",
@@ -1147,7 +1148,11 @@
       "labelOriginalTitle": "Original title",
       "labelStatus": "Status",
       "labelScore": "Rating",
-      "notInLibrary": "Not in your library yet"
+      "notInLibrary": "Not in your library yet",
+      "labelSeasons": "Seasons",
+      "labelEpisodes": "Episodes",
+      "labelRuntime": "Runtime",
+      "minutesValue": "{minutes} min"
     },
     "watchOrder": {
       "title": "Watch order",

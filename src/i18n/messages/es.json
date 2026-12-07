@@ -412,6 +412,7 @@
     "title": "Descubrir",
     "subtitle": "Explora pelis, series y anime para ver a continuación.",
     "emptyResults": "No encontramos nada con esos filtros.",
+    "viewDetail": "Ver detalle",
     "tabs": {
       "aria": "Modo de descubrimiento",
       "trending": "Tendencias",
@@ -1147,7 +1148,11 @@
       "labelOriginalTitle": "Título original",
       "labelStatus": "Estado",
       "labelScore": "Puntuación",
-      "notInLibrary": "Aún no está en tu biblioteca"
+      "notInLibrary": "Aún no está en tu biblioteca",
+      "labelSeasons": "Temporadas",
+      "labelEpisodes": "Episodios",
+      "labelRuntime": "Duración",
+      "minutesValue": "{minutes} min"
     },
     "watchOrder": {
       "title": "Orden de visionado",

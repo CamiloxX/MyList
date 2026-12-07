@@ -1,7 +1,10 @@
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { AddToLibraryButton } from "@/features/library/components/add-to-library-button";
+import { PosterTransitionLink } from "@/features/library/components/poster-transition-link";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import {
   type JikanAnime,
   jikanDurationMinutes,
@@ -10,6 +13,7 @@ import {
   jikanPoster,
   jikanTitle,
 } from "@/lib/jikan/search";
+import { cn } from "@/lib/utils";
 
 export async function AnimeCard({
   item,
@@ -22,32 +26,45 @@ export async function AnimeCard({
   const title = jikanTitle(item);
   const originalTitle = jikanOriginalTitle(item);
   const poster = jikanPoster(item);
+  const posterSrc = normalizePosterSrc(poster);
   const formatLabel = jikanFormatLabel(item);
   const runtimeMinutes = jikanDurationMinutes(item);
   const genreNames = item.genres.map((g) => g.name);
+  const detailHref = `/library/title/anilist/anime/${item.mal_id}`;
   const t = await getTranslations();
 
   return (
     <article className="flex gap-4 rounded-xl border bg-card p-3 shadow-sm">
-      <div className="relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-md bg-muted">
-        {poster ? (
+      <PosterTransitionLink
+        href={detailHref}
+        className="group relative aspect-[2/3] w-24 shrink-0 overflow-hidden rounded-md bg-muted"
+      >
+        {posterSrc ? (
           <Image
-            src={poster}
+            src={posterSrc}
             alt={t("posters.alt", { title })}
             fill
             sizes="96px"
-            className="object-cover"
+            unoptimized={!isNextImageOptimizable(posterSrc)}
+            className="object-cover transition-transform duration-300 ease-out group-hover:scale-[1.04]"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
             {t("common.noPoster")}
           </div>
         )}
-      </div>
+      </PosterTransitionLink>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <header className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-base font-medium">{title}</h3>
+            <h3 className="truncate text-base font-medium">
+              <PosterTransitionLink
+                href={detailHref}
+                className="transition-colors hover:text-primary hover:underline"
+              >
+                {title}
+              </PosterTransitionLink>
+            </h3>
             <Badge variant="secondary">{t("kinds.anime")}</Badge>
             <Badge variant="outline">{formatLabel}</Badge>
             {item.year ? <span className="text-sm text-muted-foreground">{item.year}</span> : null}
@@ -59,7 +76,7 @@ export async function AnimeCard({
         {item.synopsis ? (
           <p className="line-clamp-3 text-sm text-muted-foreground">{item.synopsis}</p>
         ) : null}
-        <div className="mt-auto pt-1">
+        <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           <AddToLibraryButton
             source="anilist"
             sourceId={String(item.mal_id)}
@@ -74,6 +91,12 @@ export async function AnimeCard({
             rawMetadata={item}
             alreadyAdded={alreadyAdded}
           />
+          <PosterTransitionLink
+            href={detailHref}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            {t("discover.viewDetail")}
+          </PosterTransitionLink>
         </div>
       </div>
     </article>

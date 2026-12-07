@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AddToLibraryInput } from "@/features/library/schemas";
 import type { AiringStatus } from "@/lib/airing-status";
 import { getAnilistBanner } from "@/lib/anilist/banner";
+import { getAnilistNextEpisode } from "@/lib/anilist/next-episode";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { getJikanAnimeById } from "@/lib/jikan/anime";
 import {
@@ -15,9 +16,11 @@ import {
 import { getJikanTrailer } from "@/lib/jikan/videos";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { tmdbFetch } from "@/lib/tmdb/client";
+import { getWatchProvidersForTitle } from "@/lib/tmdb/discover";
 import { tmdbImage } from "@/lib/tmdb/images";
-import { getTmdbTvAiringStatus } from "@/lib/tmdb/tv";
+import { getTmdbTvAiringStatus, getTmdbTvNextEpisode, type TmdbSeason } from "@/lib/tmdb/tv";
 import { getTmdbTrailer } from "@/lib/tmdb/videos";
+import { type DetailProviders, type NextEpisodeInfo, resolveAnimeStreaming } from "./detail-data";
 import { fetchTitleRatings } from "./ratings";
 
 /**
@@ -35,6 +38,9 @@ export type TitlePreview = {
   backdropUrl: string | null;
   year: number | null;
   score: string | null;
+  runtimeMinutes: number | null;
+  seasonCount: number | null;
+  seasons: TmdbSeason[];
   episodeCount: number | null;
   genreNames: string[];
   synopsis: string | null;
@@ -43,12 +49,27 @@ export type TitlePreview = {
   trailer: { youtubeKey: string } | null;
   airing: AiringStatus;
   ratings: OmdbRatings | null;
+  providers: DetailProviders;
+  nextEpisode: NextEpisodeInfo | null;
 };
 
-/** The metadata half of a preview, before trailer/airing/ratings are attached. */
-type BaseTitlePreview = Omit<TitlePreview, "trailer" | "airing" | "ratings">;
+/** The metadata half of a preview, before trailer/airing/ratings/providers are attached. */
+type BaseTitlePreview = Omit<
+  TitlePreview,
+  "trailer" | "airing" | "ratings" | "providers" | "nextEpisode"
+>;
 
 const tmdbGenre = z.object({ id: z.number(), name: z.string() });
+
+const tmdbSeasonSchema = z.object({
+  id: z.number(),
+  season_number: z.number(),
+  name: z.string(),
+  overview: z.string().nullable().optional(),
+  episode_count: z.number().nullable().optional(),
+  air_date: z.string().nullable().optional(),
+  poster_path: z.string().nullable().optional(),
+});
 
 const tmdbMovieDetailSchema = z.object({
   id: z.number(),
@@ -72,8 +93,10 @@ const tmdbTvDetailSchema = z.object({
   backdrop_path: z.string().nullable().optional(),
   first_air_date: z.string().nullable().optional(),
   vote_average: z.number().nullable().optional(),
+  number_of_seasons: z.number().nullable().optional(),
   number_of_episodes: z.number().nullable().optional(),
   episode_run_time: z.array(z.number()).default([]),
+  seasons: z.array(tmdbSeasonSchema).default([]),
   genres: z.array(tmdbGenre).default([]),
 });
 
@@ -93,8 +116,8 @@ function backdrop(path: string | null | undefined): string | null {
 
 /**
  * Fetches and normalizes a not-yet-added title from its source, plus its
- * trailer, airing state and OMDb ratings (in parallel). Returns null on any
- * failure (bad id, network) so the caller can 404 gracefully.
+ * trailer, airing state, OMDb ratings, streaming providers and next episode
+ * (in parallel). Returns null on base failure so the caller can 404 gracefully.
  */
 export async function loadTitlePreview(
   source: string,
@@ -104,13 +127,15 @@ export async function loadTitlePreview(
   const base = await loadBase(source, kind, sourceId);
   if (!base) return null;
 
-  const [trailer, airing, ratings] = await Promise.all([
+  const [trailer, airing, ratings, providers, nextEpisode] = await Promise.all([
     fetchTrailer(source, kind, sourceId),
     fetchAiring(source, kind, sourceId),
     fetchTitleRatings(source, kind, sourceId),
+    fetchProviders(source, kind, sourceId),
+    fetchNextEpisode(source, kind, sourceId),
   ]);
 
-  return { ...base, trailer, airing, ratings };
+  return { ...base, trailer, airing, ratings, providers, nextEpisode };
 }
 
 async function fetchTrailer(
@@ -141,6 +166,58 @@ async function fetchAiring(source: string, kind: string, sourceId: string): Prom
   return "unknown";
 }
 
+async function fetchProviders(
+  source: string,
+  kind: string,
+  sourceId: string,
+): Promise<DetailProviders> {
+  try {
+    if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
+      const data = await getWatchProvidersForTitle(Number.parseInt(sourceId, 10), kind, "CO");
+      return data ? { type: "tmdb", data } : null;
+    }
+    if (source === "anilist" && kind === "anime") {
+      const items = await resolveAnimeStreaming(sourceId);
+      return items.length > 0 ? { type: "anime", items } : null;
+    }
+  } catch {
+    // Providers are optional; never break the preview over them.
+  }
+  return null;
+}
+
+async function fetchNextEpisode(
+  source: string,
+  kind: string,
+  sourceId: string,
+): Promise<NextEpisodeInfo | null> {
+  try {
+    if (source === "tmdb" && kind === "tv") {
+      const ep = await getTmdbTvNextEpisode(sourceId);
+      if (!ep?.airDate) return null;
+      return {
+        seasonNumber: ep.seasonNumber,
+        episodeNumber: ep.episodeNumber,
+        airDateIso: `${ep.airDate}T12:00:00Z`,
+        hasExactTime: false,
+      };
+    }
+    if (source === "anilist" && kind === "anime") {
+      const ep = await getAnilistNextEpisode(sourceId);
+      if (!ep) return null;
+      return {
+        seasonNumber: null,
+        episodeNumber: ep.episode,
+        airDateIso: new Date(ep.airingAt * 1000).toISOString(),
+        hasExactTime: true,
+      };
+    }
+  } catch {
+    // Next episode countdown is optional.
+  }
+  return null;
+}
+
 /**
  * Fetches and normalizes the metadata for a not-yet-added title from its source.
  */
@@ -164,6 +241,9 @@ async function loadBase(
         backdropUrl: backdrop(m.backdrop_path),
         year: yearFromDate(m.release_date),
         score: fmtScore(m.vote_average),
+        runtimeMinutes: m.runtime ?? null,
+        seasonCount: null,
+        seasons: [],
         episodeCount: null,
         genreNames: m.genres.map((g) => g.name),
         synopsis: m.overview?.trim() || null,
@@ -187,6 +267,7 @@ async function loadBase(
       const raw = await tmdbFetch<unknown>(`/tv/${sourceId}`, { revalidate: 86400 });
       const tv = tmdbTvDetailSchema.parse(raw);
       const posterUrl = tmdbImage(tv.poster_path, "w342");
+      const seasons = tv.seasons.filter((s) => s.season_number > 0);
       return {
         source: "tmdb",
         kind: "tv",
@@ -197,6 +278,9 @@ async function loadBase(
         backdropUrl: backdrop(tv.backdrop_path),
         year: yearFromDate(tv.first_air_date),
         score: fmtScore(tv.vote_average),
+        runtimeMinutes: tv.episode_run_time[0] ?? null,
+        seasonCount: tv.number_of_seasons ?? (seasons.length > 0 ? seasons.length : null),
+        seasons,
         episodeCount: tv.number_of_episodes ?? null,
         genreNames: tv.genres.map((g) => g.name),
         synopsis: tv.overview?.trim() || null,
@@ -224,6 +308,7 @@ async function loadBase(
       if (!a) return null;
       const title = jikanTitle(a);
       const posterUrl = jikanPoster(a);
+      const runtimeMinutes = jikanDurationMinutes(a);
       return {
         source: "anilist",
         kind: "anime",
@@ -234,6 +319,9 @@ async function loadBase(
         backdropUrl,
         year: a.year ?? null,
         score: fmtScore(a.score),
+        runtimeMinutes,
+        seasonCount: null,
+        seasons: [],
         episodeCount: a.episodes ?? null,
         genreNames: a.genres.map((g) => g.name),
         synopsis: a.synopsis?.trim() || null,
@@ -245,7 +333,7 @@ async function loadBase(
           originalTitle: jikanOriginalTitle(a) ?? undefined,
           posterUrl,
           year: a.year ?? null,
-          runtimeMinutes: jikanDurationMinutes(a),
+          runtimeMinutes,
           episodeCount: a.episodes ?? null,
           genres: a.genres.map((g) => g.name),
           rawMetadata: a,
