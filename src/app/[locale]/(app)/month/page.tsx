@@ -61,7 +61,7 @@ export default async function MonthPage({ params, searchParams }: MonthPageProps
         </Link>
       </header>
 
-      <nav className="flex items-center justify-between gap-2">
+      <nav className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href={{ pathname: "/month", query: { ym: previous } }}
           className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}

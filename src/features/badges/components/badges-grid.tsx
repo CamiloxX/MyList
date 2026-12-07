@@ -23,7 +23,7 @@ export function BadgesGrid({ items }: { items: BadgeWithStatus[] }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div role="tablist" aria-label={t("filters.aria")} className="flex gap-1.5">
+      <div role="tablist" aria-label={t("filters.aria")} className="flex flex-wrap gap-1.5">
         {FILTERS.map((value) => (
           <Button
             key={value}

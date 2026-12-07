@@ -79,15 +79,15 @@ export function ChatBubble({
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? t("close") : t("open")}
         className={cn(
-          "fixed right-4 bottom-24 z-40 flex size-14 items-center justify-center rounded-full",
-          "bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105",
-          "md:right-6 md:bottom-6",
+          "fixed right-3.5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex size-12 items-center justify-center rounded-full",
+          "bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95",
+          "md:right-6 md:bottom-6 md:size-14",
         )}
       >
         {open && isDesktop ? (
           <XIcon className="size-6" aria-hidden />
         ) : (
-          <MessageCircleIcon className="size-6" aria-hidden />
+          <MessageCircleIcon className="size-5 md:size-6" aria-hidden />
         )}
         {unread > 0 && !open ? (
           <span className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-white">
@@ -121,7 +121,7 @@ export function ChatBubble({
         ) : null
       ) : (
         <Drawer open={open} onOpenChange={setOpen}>
-          <DrawerContent className="h-[80vh] gap-0 p-0">
+          <DrawerContent className="h-[80dvh] gap-0 p-0">
             <DrawerHeader className="px-4 pt-1 pb-2">
               <DrawerTitle>{t("title")}</DrawerTitle>
             </DrawerHeader>

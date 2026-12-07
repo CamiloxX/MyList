@@ -33,20 +33,24 @@ export default async function SettingsPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const t = await getTranslations("settings");
-  const tBadges = await getTranslations("badges");
-  const tChangelog = await getTranslations("changelog");
-  const locale = (await getLocale()) as Locale;
-  const recentBadges = await getRecentEarnedBadges(3);
-  const earnedData = await getEarnedBadgesForCurrentUser();
-
-  const { data: profile } = user
-    ? await supabase
-        .from("profiles")
-        .select("avatar_url, display_name, display_name_updated_at, is_admin, username, is_public")
-        .eq("id", user.id)
-        .maybeSingle()
-    : { data: null };
+  const [t, tBadges, tChangelog, locale, recentBadges, earnedData, profileRes] = await Promise.all([
+    getTranslations("settings"),
+    getTranslations("badges"),
+    getTranslations("changelog"),
+    getLocale() as Promise<Locale>,
+    getRecentEarnedBadges(3),
+    getEarnedBadgesForCurrentUser(),
+    user
+      ? supabase
+          .from("profiles")
+          .select(
+            "avatar_url, display_name, display_name_updated_at, is_admin, username, is_public",
+          )
+          .eq("id", user.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const profile = profileRes.data;
   const isAdmin = profile?.is_admin ?? false;
 
   // Source of truth for the visible name is profiles.display_name (kept in sync
@@ -84,7 +88,7 @@ export default async function SettingsPage() {
           <h2 className="text-base font-medium">{t("account")}</h2>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t("email")}</dt>
-            <dd>{user?.email ?? "—"}</dd>
+            <dd className="min-w-0 break-all">{user?.email ?? "—"}</dd>
           </dl>
         </div>
 

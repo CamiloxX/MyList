@@ -52,7 +52,7 @@ export default async function StatsPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex items-start justify-between gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t("stats.title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("stats.subtitle")}</p>
@@ -307,7 +307,7 @@ function ActivityHeatmap({
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-      <div className="overflow-x-auto">
+      <div className="scrollbar-subtle overflow-x-auto pb-2">
         <div className="flex min-w-max gap-1">
           {weeks.map((week) => (
             <div key={week[0]?.date} className="flex flex-col gap-1">

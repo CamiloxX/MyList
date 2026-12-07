@@ -76,12 +76,12 @@ export function ChatPanel({
       </div>
 
       {muted ? (
-        <p className="border-t px-4 py-3 text-center text-sm text-muted-foreground">
+        <p className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-sm text-muted-foreground">
           {t("mutedNotice")}
         </p>
       ) : (
         <form
-          className="flex items-center gap-2 border-t p-3"
+          className="flex items-center gap-2 border-t px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           onSubmit={(e) => {
             e.preventDefault();
             send();

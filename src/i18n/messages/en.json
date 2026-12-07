@@ -951,6 +951,13 @@
       "earned": "Unlocked",
       "inProgress": "In progress"
     },
+    "tiers": {
+      "bronze": "Bronze",
+      "silver": "Silver",
+      "gold": "Gold"
+    },
+    "replayUnlock": "Replay unlock",
+    "closeAria": "Close badge notification",
     "toast": {
       "unlocked": "Badge unlocked!"
     },

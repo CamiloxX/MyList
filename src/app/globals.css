@@ -200,6 +200,8 @@
      negative-z child and hides the particles. */
   html {
     @apply bg-background;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
   body {
     @apply text-foreground;
@@ -517,6 +519,142 @@
     opacity: 0;
   }
   .mylist-review-countdown {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
+
+/* Engraved trophy plaque unlock ceremony keyframes (mechanical settle, single
+   lock-in shockwave, angled metallic glint, staggered typography, timer bar). */
+@keyframes mylist-plaque-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mylist-plaque-exit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+}
+
+@keyframes mylist-medal-strike {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-8deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.04) rotate(1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mylist-medal-shockwave {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.84);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes mylist-medal-glint {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mylist-unlock-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mylist-unlock-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.mylist-plaque-enter {
+  animation: mylist-plaque-enter 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mylist-plaque-exit {
+  animation: mylist-plaque-exit 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.mylist-medal-strike {
+  animation: mylist-medal-strike 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.mylist-medal-shockwave {
+  animation: mylist-medal-shockwave 0.72s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+}
+
+.mylist-medal-glint {
+  animation: mylist-medal-glint 0.82s cubic-bezier(0.22, 1, 0.36, 1) 0.3s both;
+}
+
+.mylist-unlock-reveal {
+  animation: mylist-unlock-reveal 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mylist-unlock-timer {
+  animation-name: mylist-unlock-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.mylist-plaque-paused .mylist-unlock-timer {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mylist-plaque-enter,
+  .mylist-plaque-exit,
+  .mylist-medal-strike,
+  .mylist-unlock-reveal {
+    animation: none;
+  }
+  .mylist-medal-shockwave,
+  .mylist-medal-glint {
+    animation: none;
+    opacity: 0;
+  }
+  .mylist-unlock-timer {
     animation: none;
     transform: scaleX(1);
   }

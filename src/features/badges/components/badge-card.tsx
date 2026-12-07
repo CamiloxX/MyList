@@ -1,5 +1,9 @@
+"use client";
+
+import { RotateCcwIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { useBadgeCelebrate } from "./badge-celebration-provider";
 import type { BadgeTier, BadgeWithStatus } from "../types";
 import { BadgeIcon } from "./badge-icon";
 
@@ -12,14 +16,20 @@ const TIER_STYLES: Record<BadgeTier, string> = {
 export function BadgeCard({ badge }: { badge: BadgeWithStatus }) {
   const t = useTranslations("badges");
   const format = useFormatter();
+  const celebrate = useBadgeCelebrate();
   const earned = badge.earnedAt != null;
   const pct = Math.min(100, Math.round((badge.progress.current / badge.progress.target) * 100));
+
+  const replayUnlock = () => {
+    if (!earned) return;
+    celebrate([badge]);
+  };
 
   return (
     <article
       className={cn(
-        "relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-opacity",
-        !earned && "opacity-70 hover:opacity-100",
+        "relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-all",
+        earned ? "hover:border-primary/40 hover:shadow-xs" : "opacity-70 hover:opacity-100",
       )}
     >
       <div className="flex items-start gap-3">
@@ -44,15 +54,25 @@ export function BadgeCard({ badge }: { badge: BadgeWithStatus }) {
       </div>
 
       {earned ? (
-        <p className="text-xs text-muted-foreground">
-          {t("earnedOn", {
-            date: format.dateTime(new Date(badge.earnedAt as string), {
-              year: "numeric",
-              month: "short",
-              day: "numeric",
-            }),
-          })}
-        </p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <p className="text-xs text-muted-foreground">
+            {t("earnedOn", {
+              date: format.dateTime(new Date(badge.earnedAt as string), {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              }),
+            })}
+          </p>
+          <button
+            type="button"
+            onClick={replayUnlock}
+            className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-accent hover:text-primary"
+          >
+            <RotateCcwIcon className="size-3" aria-hidden />
+            <span>{t("replayUnlock")}</span>
+          </button>
+        </div>
       ) : (
         <div className="flex flex-col gap-1.5">
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">

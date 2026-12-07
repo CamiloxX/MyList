@@ -180,18 +180,18 @@ export async function DesktopTitlePreview({
           <div className="absolute inset-0 z-0 bg-card" aria-hidden />
         )}
 
-        <div className="relative z-10 mx-auto w-full max-w-7xl px-6 pt-6 lg:px-10">
+        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 sm:pt-6 lg:px-10">
           <PreviewBackButton label={t("common.back")} />
         </div>
 
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-6 px-6 pb-10 pt-24 sm:flex-row sm:items-end sm:pt-40 lg:px-10">
-          <div className="relative aspect-[2/3] w-40 shrink-0 overflow-hidden rounded-xl border bg-muted shadow-2xl sm:w-48">
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pb-6 pt-5 sm:flex-row sm:items-end sm:gap-6 sm:px-6 sm:pb-10 sm:pt-40 lg:px-10">
+          <div className="relative aspect-[2/3] w-32 shrink-0 overflow-hidden rounded-xl border bg-muted shadow-2xl sm:w-48">
             {posterSrc ? (
               <Image
                 src={posterSrc}
                 alt={t("posters.alt", { title: preview.title })}
                 fill
-                sizes="(min-width: 640px) 192px, 160px"
+                sizes="(min-width: 640px) 192px, 128px"
                 unoptimized={!isNextImageOptimizable(posterSrc)}
                 className="object-cover"
               />
@@ -236,7 +236,7 @@ export async function DesktopTitlePreview({
                 </Badge>
               ))}
             </div>
-            <h1 className="text-4xl font-bold tracking-tight drop-shadow-sm sm:text-5xl">
+            <h1 className="text-2xl font-bold tracking-tight drop-shadow-sm sm:text-4xl lg:text-5xl">
               {preview.title}
             </h1>
             {preview.originalTitle && preview.originalTitle !== preview.title ? (
@@ -278,7 +278,7 @@ export async function DesktopTitlePreview({
         </div>
       </header>
 
-      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-8 px-6 py-8 lg:grid-cols-[minmax(0,1fr)_330px] lg:px-10">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-8 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[minmax(0,1fr)_330px] lg:px-10">
         <div className="flex min-w-0 flex-col gap-8">
           <div className="flex flex-wrap items-center gap-2">
             <AddToLibraryButton {...preview.addPayload} refreshOnAdd />

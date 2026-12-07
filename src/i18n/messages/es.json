@@ -951,6 +951,13 @@
       "earned": "Desbloqueados",
       "inProgress": "En progreso"
     },
+    "tiers": {
+      "bronze": "Bronce",
+      "silver": "Plata",
+      "gold": "Oro"
+    },
+    "replayUnlock": "Ver animación",
+    "closeAria": "Cerrar notificación de logro",
     "toast": {
       "unlocked": "¡Logro desbloqueado!"
     },

@@ -4,9 +4,11 @@ import {
   BarChart3Icon,
   CalendarClockIcon,
   CalendarIcon,
+  CalendarRangeIcon,
   CompassIcon,
   LibraryIcon,
   ListIcon,
+  ListOrderedIcon,
   MoreHorizontalIcon,
   NewspaperIcon,
   SearchIcon,
@@ -36,8 +38,10 @@ const PRIMARY = [
 
 const SECONDARY = [
   { href: "/schedule" as const, labelKey: "schedule", Icon: CalendarClockIcon },
+  { href: "/watch-order" as const, labelKey: "watchOrder", Icon: ListOrderedIcon },
   { href: "/lists" as const, labelKey: "lists", Icon: ListIcon },
   { href: "/stats" as const, labelKey: "stats", Icon: BarChart3Icon },
+  { href: "/year" as const, labelKey: "year", Icon: CalendarRangeIcon },
   { href: "/badges" as const, labelKey: "badges", Icon: TrophyIcon },
   { href: "/settings" as const, labelKey: "settings", Icon: SettingsIcon },
   { href: "/changelog" as const, labelKey: "changelog", Icon: NewspaperIcon },
@@ -59,9 +63,9 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
   return (
     <nav
       aria-label={t("primary")}
-      className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur md:hidden"
     >
-      <ul className="mx-auto flex max-w-md items-stretch justify-around px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2">
+      <ul className="mx-auto flex max-w-md items-stretch justify-around px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1.5">
         {PRIMARY.map(({ href, labelKey, Icon }) => {
           const isActive = pathname === href || pathname.startsWith(`${href}/`);
           return (
@@ -69,7 +73,7 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
               <Link
                 href={href}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] transition-colors",
+                  "flex min-h-11 flex-col items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] transition-colors",
                   isActive ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
                 aria-current={isActive ? "page" : undefined}
@@ -84,7 +88,7 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
           <Drawer open={moreOpen} onOpenChange={setMoreOpen}>
             <DrawerTrigger
               className={cn(
-                "flex w-full flex-col items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] transition-colors",
+                "flex min-h-11 w-full flex-col items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] transition-colors",
                 isOnSecondary ? "text-primary" : "text-muted-foreground hover:text-foreground",
               )}
               aria-label={t("more")}
@@ -96,7 +100,7 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
               <DrawerHeader>
                 <DrawerTitle>{t("more")}</DrawerTitle>
               </DrawerHeader>
-              <ul className="flex flex-col gap-1 px-1 pb-2">
+              <ul className="scrollbar-subtle flex max-h-[75dvh] flex-col gap-1 overflow-y-auto px-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 {secondary.map(({ href, labelKey, Icon }) => {
                   const isActive = pathname === href || pathname.startsWith(`${href}/`);
                   return (
@@ -106,7 +110,7 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
                           <Link
                             href={href}
                             className={cn(
-                              "flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition-colors",
+                              "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
                               isActive ? "bg-primary/10 text-primary" : "hover:bg-muted",
                             )}
                             aria-current={isActive ? "page" : undefined}

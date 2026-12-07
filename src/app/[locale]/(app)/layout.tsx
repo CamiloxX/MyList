@@ -59,11 +59,11 @@ export default async function AppLayout({
     return (
       <BadgeCelebrationProvider>
         <ReviewCelebrationProvider>
-          <div className="flex min-h-screen bg-background">
+          <div className="flex min-h-dvh bg-background">
             <Sidebar responsive={false} className="hidden md:flex" />
             <div className="flex min-w-0 flex-1 flex-col">
               {/* Mobile-viewport top bar (< md) when visiting with a desktop User-Agent (e.g. integrated browser or resized window). */}
-              <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur md:hidden">
+              <header className="sticky top-0 z-20 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
                 <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-1.5">
                   <div aria-hidden />
                   <Link
@@ -115,8 +115,8 @@ export default async function AppLayout({
   return (
     <BadgeCelebrationProvider>
       <ReviewCelebrationProvider>
-        <div className="min-h-screen flex flex-col">
-          <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
+        <div className="flex min-h-dvh flex-col">
+          <header className="sticky top-0 z-20 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur">
             <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-1.5 md:flex">
               <div className="md:hidden" aria-hidden />
               <Link
