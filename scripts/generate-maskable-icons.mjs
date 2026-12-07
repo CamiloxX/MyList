@@ -1,6 +1,8 @@
 // One-off generator for PWA maskable icons. Android masks icons to circles or
-// squircles, so the logo must sit inside a ~88% safe zone over an opaque
-// background (#6B0FB3, matching the icon's outer purple). Re-run if the logo changes:
+// squircles whose outer ~9-10% edge gets cropped, so the peeking fox sits inside
+// an 88% safe scale vertically anchored at 91.4% of the canvas height over an
+// opaque background (#6A0DB6, matching apple-icon.png and manifest theme_color)
+// so its paws rest flush on the masked bottom rim. Re-run if the logo changes:
 //   node scripts/generate-maskable-icons.mjs
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -15,9 +17,12 @@ const require = createRequire(
 );
 const sharp = require("sharp");
 const SOURCE = path.join(ROOT, "src", "app", "apple-icon.png");
-const BACKGROUND = "#6B0FB3";
-// Logo occupies 88% of the canvas; the outer rim stays comfortably inside Android's 80% safe circle.
+const BACKGROUND = "#6A0DB6";
+// Logo occupies 88% width/height and anchors its bottom edge at 91.4% so the
+// paws sit right at Android's adaptive circle/squircle bottom boundary without
+// clipping the coral toes or leaving a floating purple gap.
 const SAFE_ZONE = 0.88;
+const BOTTOM_ANCHOR = 0.914;
 
 const source = await readFile(SOURCE);
 
@@ -27,13 +32,14 @@ for (const size of [192, 512]) {
     .resize(logoSize, logoSize, { fit: "contain", background: BACKGROUND })
     .toBuffer();
 
-  const offset = Math.round((size - logoSize) / 2);
+  const leftOffset = Math.round((size - logoSize) / 2);
+  const topOffset = Math.round(size * BOTTOM_ANCHOR) - logoSize;
   const out = path.join(ROOT, "public", `icon-maskable-${size}.png`);
 
   await sharp({
     create: { width: size, height: size, channels: 4, background: BACKGROUND },
   })
-    .composite([{ input: logo, top: offset, left: offset }])
+    .composite([{ input: logo, top: topOffset, left: leftOffset }])
     .png()
     .toFile(out);
 

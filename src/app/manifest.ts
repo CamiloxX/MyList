@@ -5,11 +5,11 @@ import type { MetadataRoute } from "next";
  * a single global resource — per-locale variants would need separate routes.
  * Spanish is the app's default locale, so we use it.
  *
- * The base icon is declared with `sizes: "any"` so the same 500x500 PNG
- * covers every surface (home screen, splash, share sheet); browsers downscale
- * on the fly. The maskable variants place the logo inside an 80% safe zone
- * over the theme background so Android's circle/squircle masks don't crop it
- * (regenerate with scripts/generate-maskable-icons.mjs).
+ * The `purpose: "any"` variants declare explicit 192x192 and 512x512 icons
+ * (plus a fallback `sizes: "any"`) with the peeking fox's paws anchored flush
+ * to the bottom edge. The `maskable` variants anchor the fox at 91.4% height
+ * over #6A0DB6 so Android's circle/squircle masks frame the paws right at the
+ * bottom rim without floating (regenerate with scripts/generate-maskable-icons.mjs).
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -24,6 +24,18 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#6A0DB6",
     lang: "es",
     icons: [
+      {
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/iconomylist.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
       {
         src: "/iconomylist.png",
         sizes: "any",
