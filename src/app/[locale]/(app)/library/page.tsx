@@ -39,10 +39,10 @@ export default async function LibraryPage({ searchParams }: LibraryPageProps) {
 
   // Desktop devices get the new v2 library; mobile keeps the list below.
   // DesktopLibrary ships its own full-width Topbar + padding, so break it out of
-  // the app shell's content gutter (px-6 py-6 in (app)/layout.tsx) with -m-6.
+  // the app shell's content gutter (px-4 py-6 md:px-6 in (app)/layout.tsx).
   if (!isMobileUserAgent((await headers()).get("user-agent"))) {
     return (
-      <div className="-m-6">
+      <div className="-mx-4 -my-6 md:-m-6">
         <DesktopLibrary searchParams={{ q: params.q, genre: params.genre }} />
       </div>
     );

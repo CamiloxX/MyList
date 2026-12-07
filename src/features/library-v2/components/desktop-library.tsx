@@ -71,7 +71,7 @@ export async function DesktopLibrary({
     <>
       <Topbar defaultQuery={queryText} />
 
-      <main className="flex flex-1 flex-col gap-10 px-4 py-6 lg:px-6">
+      <main className="flex flex-1 flex-col gap-10 px-4 py-6 pb-24 md:pb-6 lg:px-6">
         {selection ? (
           <section className="flex flex-col gap-4">
             <h2 className="text-lg font-semibold tracking-tight">{t("genres")}</h2>

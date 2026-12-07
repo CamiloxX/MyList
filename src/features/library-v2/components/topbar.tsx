@@ -20,7 +20,7 @@ export async function Topbar({ defaultQuery = "" }: Props) {
   const ratingsOn = ratingsEnabledFromCookie((await cookies()).get(RATINGS_COOKIE)?.value);
 
   return (
-    <div className="flex items-center gap-4 border-b bg-background/80 px-4 py-3 backdrop-blur lg:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b bg-background/80 px-4 py-3 backdrop-blur sm:flex-nowrap sm:gap-4 lg:px-6">
       <nav className="flex shrink-0 items-center gap-1">
         <span
           className={cn(
@@ -39,13 +39,13 @@ export async function Topbar({ defaultQuery = "" }: Props) {
       </nav>
 
       {/* Centered search */}
-      <div className="flex flex-1 justify-center">
+      <div className="order-3 flex w-full justify-center sm:order-2 sm:w-auto sm:flex-1">
         <div className="w-full max-w-md">
           <LibrarySearchInput defaultValue={defaultQuery} />
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="order-2 flex shrink-0 items-center gap-3 sm:order-3">
         <RatingsToggle initialOn={ratingsOn} />
       </div>
     </div>

@@ -60,20 +60,38 @@ export default async function AppLayout({
       <BadgeCelebrationProvider>
         <ReviewCelebrationProvider>
           <div className="flex min-h-screen bg-background">
-            <Sidebar responsive={false} />
+            <Sidebar responsive={false} className="hidden md:flex" />
             <div className="flex min-w-0 flex-1 flex-col">
+              {/* Mobile-viewport top bar (< md) when visiting with a desktop User-Agent (e.g. integrated browser or resized window). */}
+              <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur md:hidden">
+                <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-1.5">
+                  <div aria-hidden />
+                  <Link
+                    href="/library"
+                    className="flex shrink-0 items-center justify-self-center"
+                    aria-label={t("app.title")}
+                  >
+                    <BrandLogo height={58} className="drop-shadow-[0_2px_6px_rgba(36,6,48,0.16)]" />
+                  </Link>
+                  <div className="flex items-center justify-end gap-1">
+                    <ThemeToggle />
+                    <InstallPwaButton />
+                  </div>
+                </div>
+              </header>
               {/* Global account header — present on every desktop page. Account
                   settings, admin (admins only) and sign-out live in this menu, so
                   they are no longer duplicated in the sidebar. */}
-              <header className="flex items-center justify-end gap-2 border-b bg-background/80 px-6 py-2.5 backdrop-blur">
+              <header className="hidden items-center justify-end gap-2 border-b bg-background/80 px-6 py-2.5 backdrop-blur md:flex">
                 <ThemeToggle />
                 <AccountMenu userName={displayName} isAdmin={isAdmin} />
               </header>
               {/* Content gutter so pages don't stick to the sidebar. The library
                   page breaks out of this padding (it ships its own full-width
-                  Topbar) via a `-m-6` wrapper — keep in sync if this changes. */}
-              <main className="min-w-0 flex-1 px-6 py-6">{children}</main>
+                  Topbar) via a `-mx-4 -my-6 md:-m-6` wrapper — keep in sync if this changes. */}
+              <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-6 md:pb-6">{children}</main>
             </div>
+            <BottomNav isAdmin={isAdmin} />
             {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
             <DailyVisitTracker />
           </div>

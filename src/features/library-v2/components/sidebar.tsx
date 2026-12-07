@@ -37,7 +37,13 @@ type NavItem = {
  *   `lg`; when false (the main app shell, which is only rendered for desktop
  *   devices), it's always shown.
  */
-export function Sidebar({ responsive = true }: { responsive?: boolean }) {
+export function Sidebar({
+  responsive = true,
+  className,
+}: {
+  responsive?: boolean;
+  className?: string;
+}) {
   const t = useTranslations();
   const pathname = usePathname();
 
@@ -91,6 +97,7 @@ export function Sidebar({ responsive = true }: { responsive?: boolean }) {
       className={cn(
         "scrollbar-subtle sticky top-0 h-screen w-80 shrink-0 flex-col overflow-y-auto border-r bg-card/40 px-5 py-7",
         responsive ? "hidden lg:flex" : "flex",
+        className,
       )}
     >
       <Link href="/library" className="flex items-center px-2" aria-label={t("app.title")}>
