@@ -23,9 +23,11 @@ import { WatchEntryForm } from "./watch-entry-form";
  */
 export function WatchEntryTrigger({
   mediaItemId,
+  mediaTitle,
   defaultOpen = false,
 }: {
   mediaItemId: string;
+  mediaTitle?: string;
   defaultOpen?: boolean;
 }) {
   const t = useTranslations("library.watchEntry");
@@ -63,7 +65,11 @@ export function WatchEntryTrigger({
           <DrawerTitle>{t("title")}</DrawerTitle>
         </DrawerHeader>
         <div className="overflow-y-auto pb-2">
-          <WatchEntryForm mediaItemId={mediaItemId} onSuccess={() => handleOpenChange(false)} />
+          <WatchEntryForm
+            mediaItemId={mediaItemId}
+            mediaTitle={mediaTitle}
+            onSuccess={() => handleOpenChange(false)}
+          />
         </div>
       </DrawerContent>
     </Drawer>

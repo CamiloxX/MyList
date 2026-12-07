@@ -387,7 +387,14 @@
       "otherPlaceholder": "Specify...",
       "notes": "Notes",
       "successToast": "View logged",
-      "removedToast": "View removed"
+      "removedToast": "View removed",
+      "celebration": {
+        "eyebrow": "View saved",
+        "heading": "Your review has been saved!",
+        "subtitle": "Your rating and notes are now part of your library.",
+        "dismissCta": "Awesome!",
+        "dismissAria": "Close review confirmation"
+      }
     },
     "status": {
       "pickLabel": "Change status"

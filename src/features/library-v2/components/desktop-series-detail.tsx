@@ -309,7 +309,11 @@ export async function DesktopSeriesDetail({
               <h2 className="text-lg font-semibold tracking-tight">
                 {t("library.detail.history")}
               </h2>
-              <WatchEntryTrigger mediaItemId={item.id} defaultOpen={defaultOpenLog} />
+              <WatchEntryTrigger
+                mediaItemId={item.id}
+                mediaTitle={item.title}
+                defaultOpen={defaultOpenLog}
+              />
             </div>
             <WatchEntryList entries={entries} mediaItemId={item.id} />
           </section>

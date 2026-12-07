@@ -7,6 +7,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { BadgeCelebrationProvider } from "@/features/badges/components/badge-celebration-provider";
 import { ChatLauncher } from "@/features/chat";
+import { ReviewCelebrationProvider } from "@/features/library/components/review-celebration-provider";
 import { AccountMenu } from "@/features/library-v2/components/account-menu";
 import { Sidebar } from "@/features/library-v2/components/sidebar";
 import { BottomNav } from "@/features/shell/components/bottom-nav";
@@ -57,24 +58,26 @@ export default async function AppLayout({
     const displayName = (user?.user_metadata?.display_name as string | undefined) ?? "";
     return (
       <BadgeCelebrationProvider>
-        <div className="flex min-h-screen bg-background">
-          <Sidebar responsive={false} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            {/* Global account header — present on every desktop page. Account
-                settings, admin (admins only) and sign-out live in this menu, so
-                they are no longer duplicated in the sidebar. */}
-            <header className="flex items-center justify-end gap-2 border-b bg-background/80 px-6 py-2.5 backdrop-blur">
-              <ThemeToggle />
-              <AccountMenu userName={displayName} isAdmin={isAdmin} />
-            </header>
-            {/* Content gutter so pages don't stick to the sidebar. The library
-                page breaks out of this padding (it ships its own full-width
-                Topbar) via a `-m-6` wrapper — keep in sync if this changes. */}
-            <main className="min-w-0 flex-1 px-6 py-6">{children}</main>
+        <ReviewCelebrationProvider>
+          <div className="flex min-h-screen bg-background">
+            <Sidebar responsive={false} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              {/* Global account header — present on every desktop page. Account
+                  settings, admin (admins only) and sign-out live in this menu, so
+                  they are no longer duplicated in the sidebar. */}
+              <header className="flex items-center justify-end gap-2 border-b bg-background/80 px-6 py-2.5 backdrop-blur">
+                <ThemeToggle />
+                <AccountMenu userName={displayName} isAdmin={isAdmin} />
+              </header>
+              {/* Content gutter so pages don't stick to the sidebar. The library
+                  page breaks out of this padding (it ships its own full-width
+                  Topbar) via a `-m-6` wrapper — keep in sync if this changes. */}
+              <main className="min-w-0 flex-1 px-6 py-6">{children}</main>
+            </div>
+            {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
+            <DailyVisitTracker />
           </div>
-          {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
-          <DailyVisitTracker />
-        </div>
+        </ReviewCelebrationProvider>
       </BadgeCelebrationProvider>
     );
   }
@@ -93,41 +96,45 @@ export default async function AppLayout({
 
   return (
     <BadgeCelebrationProvider>
-      <div className="min-h-screen flex flex-col">
-        <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
-          <div className="mx-auto flex w-full max-w-5xl items-center gap-4 px-4 py-3">
-            <Link
-              href="/library"
-              className="flex shrink-0 items-center gap-2"
-              aria-label={t("app.title")}
-            >
-              <BrandMark size={32} />
-              <Wordmark size={20} className="hidden sm:inline" />
-            </Link>
-            <div className="flex flex-1 justify-center">
-              <HeaderSearch />
+      <ReviewCelebrationProvider>
+        <div className="min-h-screen flex flex-col">
+          <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
+            <div className="mx-auto flex w-full max-w-5xl items-center gap-4 px-4 py-3">
+              <Link
+                href="/library"
+                className="flex shrink-0 items-center gap-2"
+                aria-label={t("app.title")}
+              >
+                <BrandMark size={32} />
+                <Wordmark size={20} className="hidden sm:inline" />
+              </Link>
+              <div className="flex flex-1 justify-center">
+                <HeaderSearch />
+              </div>
+              <ThemeToggle />
+              <InstallPwaButton />
+              <nav className="hidden items-center gap-1 md:flex">
+                {navLinks.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+                <NavMore />
+              </nav>
             </div>
-            <ThemeToggle />
-            <InstallPwaButton />
-            <nav className="hidden items-center gap-1 md:flex">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-                >
-                  {link.label}
-                </Link>
-              ))}
-              <NavMore />
-            </nav>
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:pb-6">{children}</main>
-        <BottomNav isAdmin={isAdmin} />
-        {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
-        <DailyVisitTracker />
-      </div>
+          </header>
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:pb-6">
+            {children}
+          </main>
+          <BottomNav isAdmin={isAdmin} />
+          {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
+          <DailyVisitTracker />
+        </div>
+      </ReviewCelebrationProvider>
     </BadgeCelebrationProvider>
   );
 }

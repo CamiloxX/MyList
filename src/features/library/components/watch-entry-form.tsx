@@ -23,13 +23,16 @@ import { cn } from "@/lib/utils";
 import { addWatchEntry } from "../actions";
 import { PLATFORMS, type WatchEntryInput, watchEntrySchema } from "../schemas";
 import { PlatformIcon } from "./platform-icon";
+import { useReviewCelebrate } from "./review-celebration-provider";
 import { StarRating } from "./star-rating";
 
 export function WatchEntryForm({
   mediaItemId,
+  mediaTitle,
   onSuccess,
 }: {
   mediaItemId: string;
+  mediaTitle?: string;
   /** Optional hook fired after a successful save — used by the drawer wrapper to dismiss itself. */
   onSuccess?: () => void;
 }) {
@@ -37,6 +40,7 @@ export function WatchEntryForm({
   const tCommon = useTranslations("common");
   const tPlatforms = useTranslations("platforms");
   const notifyBadges = useNotifyBadges();
+  const celebrateReview = useReviewCelebrate();
   const [isPending, startTransition] = useTransition();
   const [platformSelection, setPlatformSelection] = useState<string>("Netflix");
   const [otherPlatform, setOtherPlatform] = useState("");
@@ -62,18 +66,29 @@ export function WatchEntryForm({
     const platform =
       platformSelection === "Otra" ? otherPlatform.trim() || null : platformSelection || null;
     startTransition(async () => {
+      const cleanedNotes = values.notes?.trim() || null;
       const result = await addWatchEntry({
         ...values,
         platform,
         rating: values.rating ?? null,
-        notes: values.notes?.trim() || null,
+        notes: cleanedNotes,
       });
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      toast.success(t("successToast"));
-      if (result.newBadges?.length) notifyBadges(result.newBadges);
+      const unlockedBadges = result.newBadges ?? [];
+      const celebrated = celebrateReview({
+        mediaTitle,
+        rating: values.rating ?? null,
+        platform,
+        notes: cleanedNotes,
+        onComplete: unlockedBadges.length > 0 ? () => notifyBadges(unlockedBadges) : undefined,
+      });
+      if (!celebrated) {
+        toast.success(t("successToast"));
+        if (unlockedBadges.length > 0) notifyBadges(unlockedBadges);
+      }
       reset({
         mediaItemId,
         watchedOn: todayIso(),

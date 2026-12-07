@@ -263,12 +263,20 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-medium">{t("library.detail.history")}</h2>
           <div className="hidden sm:block">
-            <WatchEntryTrigger mediaItemId={item.id} defaultOpen={defaultOpenLog} />
+            <WatchEntryTrigger
+              mediaItemId={item.id}
+              mediaTitle={item.title}
+              defaultOpen={defaultOpenLog}
+            />
           </div>
         </div>
         <WatchEntryList entries={entriesList} mediaItemId={item.id} />
         <div className="sm:hidden">
-          <WatchEntryTrigger mediaItemId={item.id} defaultOpen={defaultOpenLog} />
+          <WatchEntryTrigger
+            mediaItemId={item.id}
+            mediaTitle={item.title}
+            defaultOpen={defaultOpenLog}
+          />
         </div>
       </section>
 

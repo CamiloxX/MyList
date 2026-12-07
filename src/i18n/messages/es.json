@@ -387,7 +387,14 @@
       "otherPlaceholder": "Especifica...",
       "notes": "Notas",
       "successToast": "Visualización registrada",
-      "removedToast": "Visualización eliminada"
+      "removedToast": "Visualización eliminada",
+      "celebration": {
+        "eyebrow": "Visualización guardada",
+        "heading": "¡Tu review ha quedado registrada!",
+        "subtitle": "Tu calificación y notas ya suman en tu biblioteca.",
+        "dismissCta": "¡Genial!",
+        "dismissAria": "Cerrar confirmación de review"
+      }
     },
     "status": {
       "pickLabel": "Cambiar estado"

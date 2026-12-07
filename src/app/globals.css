@@ -401,3 +401,91 @@
 .scrollbar-subtle:hover::-webkit-scrollbar-thumb {
   background-color: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
 }
+
+/* Review registered celebration animations (smiling-fox pop, particle burst, stars, progress bar). */
+@keyframes mylist-fox-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55) translateY(16px) rotate(-6deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.08) translateY(-5px) rotate(2deg);
+  }
+  82% {
+    transform: scale(0.97) translateY(1px) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+}
+
+@keyframes mylist-burst-particle {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0) rotate(0deg);
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1) rotate(var(--rot));
+  }
+}
+
+@keyframes mylist-star-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.22) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mylist-countdown-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.mylist-review-fox-pop {
+  animation: mylist-fox-pop 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mylist-review-particle {
+  animation: mylist-burst-particle 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mylist-review-star-pop {
+  animation: mylist-star-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mylist-review-countdown {
+  animation: mylist-countdown-bar 3.8s linear both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mylist-review-fox-pop,
+  .mylist-review-star-pop {
+    animation: none;
+  }
+  .mylist-review-particle {
+    animation: none;
+    opacity: 0;
+  }
+  .mylist-review-countdown {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
