@@ -162,9 +162,9 @@ async function getTvWatchOrder(tvId: string): Promise<WatchOrderResult | null> {
 
 // --- Anime ---------------------------------------------------------------
 
-// ~1 call/s keeps us under Jikan's 60/min limit (the traversal already spent its
-// budget on relations calls; details run right after, sequentially).
-const ANIME_DETAIL_DELAY_MS = 1100;
+// Brief pacing keeps sequential AniList lookups friendly to its rate limit
+// (details are cached 24h after first resolution).
+const ANIME_DETAIL_DELAY_MS = 300;
 // Recaps / alt-versions slot right after their parent rather than by their own year.
 const ADJACENT_RELATIONS = new Set(["Summary", "Full story", "Alternative version"]);
 

@@ -3,10 +3,15 @@ import "server-only";
 import { z } from "zod";
 import type { AddToLibraryInput } from "@/features/library/schemas";
 import type { AiringStatus } from "@/lib/airing-status";
+import { getAnilistBanner } from "@/lib/anilist/banner";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
-import { jikanFetch } from "@/lib/jikan/client";
-import { jikanAnimeSchema } from "@/lib/jikan/schemas";
-import { jikanOriginalTitle, jikanPoster, jikanTitle } from "@/lib/jikan/search";
+import { getJikanAnimeById } from "@/lib/jikan/anime";
+import {
+  jikanDurationMinutes,
+  jikanOriginalTitle,
+  jikanPoster,
+  jikanTitle,
+} from "@/lib/jikan/search";
 import { getJikanTrailer } from "@/lib/jikan/videos";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { tmdbFetch } from "@/lib/tmdb/client";
@@ -71,8 +76,6 @@ const tmdbTvDetailSchema = z.object({
   episode_run_time: z.array(z.number()).default([]),
   genres: z.array(tmdbGenre).default([]),
 });
-
-const jikanAnimeResponseSchema = z.object({ data: jikanAnimeSchema });
 
 function yearFromDate(date: string | null | undefined): number | null {
   if (!date) return null;
@@ -214,8 +217,11 @@ async function loadBase(
     }
 
     if (source === "anilist" && kind === "anime") {
-      const raw = await jikanFetch<unknown>(`/anime/${sourceId}`, { revalidate: 86400 });
-      const { data: a } = jikanAnimeResponseSchema.parse(raw);
+      const [a, backdropUrl] = await Promise.all([
+        getJikanAnimeById(sourceId),
+        getAnilistBanner(sourceId),
+      ]);
+      if (!a) return null;
       const title = jikanTitle(a);
       const posterUrl = jikanPoster(a);
       return {
@@ -225,7 +231,7 @@ async function loadBase(
         title,
         originalTitle: jikanOriginalTitle(a) ?? null,
         posterUrl,
-        backdropUrl: null,
+        backdropUrl,
         year: a.year ?? null,
         score: fmtScore(a.score),
         episodeCount: a.episodes ?? null,
@@ -239,7 +245,7 @@ async function loadBase(
           originalTitle: jikanOriginalTitle(a) ?? undefined,
           posterUrl,
           year: a.year ?? null,
-          runtimeMinutes: null,
+          runtimeMinutes: jikanDurationMinutes(a),
           episodeCount: a.episodes ?? null,
           genres: a.genres.map((g) => g.name),
           rawMetadata: a,

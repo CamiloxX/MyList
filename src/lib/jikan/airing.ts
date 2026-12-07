@@ -2,54 +2,111 @@ import "server-only";
 
 import { z } from "zod";
 import type { AiringStatus } from "@/lib/airing-status";
-import { jikanFetch } from "./client";
+import { anilistQuery } from "@/lib/anilist/client";
 
-const animeAiringSchema = z.object({
-  data: z.object({
-    mal_id: z.number(),
-    title: z.string(),
-    // "Currently Airing" | "Finished Airing" | "Not yet aired"
-    status: z.string().nullable().optional(),
-    airing: z.boolean().nullable().optional(),
-    broadcast: z
-      .object({
-        // e.g. "Mondays" (plural), or "Unknown"
-        day: z.string().nullable().optional(),
-        time: z.string().nullable().optional(),
-        timezone: z.string().nullable().optional(),
-      })
-      .nullable()
-      .optional(),
-  }),
+const airingMediaSchema = z.object({
+  status: z.string().nullable().optional(),
+  nextAiringEpisode: z
+    .object({
+      episode: z.number(),
+      airingAt: z.number(),
+    })
+    .nullable()
+    .optional(),
+  airingSchedule: z
+    .object({
+      nodes: z
+        .array(
+          z.object({
+            episode: z.number(),
+            airingAt: z.number(),
+          }),
+        )
+        .default([]),
+    })
+    .nullable()
+    .optional(),
 });
+
+const airingQuerySchema = z.object({
+  byMal: z
+    .object({ media: z.array(airingMediaSchema).default([]) })
+    .nullable()
+    .optional(),
+  byAl: z
+    .object({ media: z.array(airingMediaSchema).default([]) })
+    .nullable()
+    .optional(),
+});
+
+const AIRING_QUERY = `
+  query ($id: Int) {
+    byMal: Page(page: 1, perPage: 1) {
+      media(idMal: $id, type: ANIME) {
+        status
+        nextAiringEpisode { episode airingAt }
+        airingSchedule(notYetAired: false, perPage: 5) {
+          nodes { episode airingAt }
+        }
+      }
+    }
+    byAl: Page(page: 1, perPage: 1) {
+      media(id: $id, type: ANIME) {
+        status
+        nextAiringEpisode { episode airingAt }
+        airingSchedule(notYetAired: false, perPage: 5) {
+          nodes { episode airingAt }
+        }
+      }
+    }
+  }
+`;
 
 export type JikanAiring = {
   /** Whether the show is currently broadcasting new episodes. */
   airing: boolean;
-  /** Broadcast weekday in MAL's plural form ("Mondays"), in JST. Null if unknown. */
+  /** Broadcast weekday in plural form ("Mondays"), in JST. Null if unknown. */
   broadcastDay: string | null;
 };
 
+async function fetchAiringMedia(malId: string) {
+  const id = Number.parseInt(malId, 10);
+  if (!Number.isFinite(id) || id <= 0) return null;
+
+  const raw = await anilistQuery<unknown>(AIRING_QUERY, { id }, { revalidate: 3600 });
+  const parsed = airingQuerySchema.parse(raw);
+  return parsed.byMal?.media[0] ?? parsed.byAl?.media[0] ?? null;
+}
+
+function formatJstWeekdayPlural(unixSeconds: number): string {
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: "Asia/Tokyo",
+  }).format(new Date(unixSeconds * 1000));
+  return `${weekday}s`;
+}
+
 /**
- * Fetches an anime's airing status + weekly broadcast day from Jikan (MAL).
- * Unlike TMDB shows (which expose an exact `last_episode_to_air` date), MAL
- * only reliably gives a recurring weekday, so the new-episode cron notifies on
- * the broadcast day rather than a precise episode number. Returns null on
- * failure so the cron skips this title gracefully.
+ * Fetches an anime's airing status + weekly broadcast day from AniList.
+ * Returns null on failure so the cron skips this title gracefully.
  *
  * Cached 1h to dedupe many users tracking the same anime within one daily run.
  */
 export async function getJikanAiring(malId: string): Promise<JikanAiring | null> {
   try {
-    const raw = await jikanFetch<unknown>(`/anime/${malId}`, { revalidate: 3600 });
-    const parsed = animeAiringSchema.parse(raw);
-    const d = parsed.data;
+    const media = await fetchAiringMedia(malId);
+    if (!media) return null;
+
+    const nodes = media.airingSchedule?.nodes ?? [];
+    const lastNode = nodes[nodes.length - 1];
+    const timestamp = media.nextAiringEpisode?.airingAt ?? lastNode?.airingAt ?? null;
+
     return {
-      airing: d.airing === true || d.status === "Currently Airing",
-      broadcastDay: d.broadcast?.day ?? null,
+      airing: media.status === "RELEASING" || media.nextAiringEpisode != null,
+      broadcastDay: timestamp != null ? formatJstWeekdayPlural(timestamp) : null,
     };
   } catch (error) {
-    console.warn("[jikan-airing] failed:", error);
+    console.warn("[anilist-airing] failed:", error);
     return null;
   }
 }
@@ -60,15 +117,15 @@ export async function getJikanAiring(malId: string): Promise<JikanAiring | null>
  */
 export async function getJikanAiringStatus(malId: string): Promise<AiringStatus> {
   try {
-    const raw = await jikanFetch<unknown>(`/anime/${malId}`, { revalidate: 3600 });
-    const parsed = animeAiringSchema.parse(raw);
-    const d = parsed.data;
-    if (d.airing === true || d.status === "Currently Airing") return "airing";
-    if (d.status === "Not yet aired") return "upcoming";
-    if (d.status === "Finished Airing") return "ended";
+    const media = await fetchAiringMedia(malId);
+    if (!media) return "unknown";
+
+    if (media.status === "RELEASING" || media.nextAiringEpisode != null) return "airing";
+    if (media.status === "NOT_YET_RELEASED") return "upcoming";
+    if (media.status === "FINISHED" || media.status === "CANCELLED") return "ended";
     return "unknown";
   } catch (error) {
-    console.warn("[jikan-airing-status] failed:", error);
+    console.warn("[anilist-airing-status] failed:", error);
     return "unknown";
   }
 }

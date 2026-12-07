@@ -216,29 +216,12 @@ async function fetchWatchProviders(
 }
 
 /**
- * Streaming providers for an anime, with logos when available. Prefers AniList's
- * `externalLinks` (they carry a brand icon per provider); falls back to Jikan's
- * streaming list (names + URLs only, no logos) when AniList has nothing.
+ * Streaming providers for an anime, with logos when available, via AniList's
+ * `externalLinks`. Returns an empty array when unavailable.
  */
 export async function resolveAnimeStreaming(malId: string): Promise<AnimeStreamingItem[]> {
   const { getAnilistStreamingProviders } = await import("@/lib/anilist/streaming");
-  const anilist = await getAnilistStreamingProviders(malId);
-  if (anilist.length > 0) return anilist;
-
-  try {
-    const res = await fetch(`https://api.jikan.moe/v4/anime/${malId}/streaming`, {
-      next: { revalidate: 86400 },
-    });
-    if (res.ok) {
-      const json = (await res.json()) as { data?: { name?: string; url?: string }[] };
-      return (json.data ?? [])
-        .map((p) => ({ name: p.name ?? "", url: p.url ?? "", iconUrl: null }))
-        .filter((p) => p.name !== "" && p.url !== "");
-    }
-  } catch (e) {
-    console.warn("[library-v2] Failed to fetch Jikan streaming info:", e);
-  }
-  return [];
+  return getAnilistStreamingProviders(malId);
 }
 
 async function fetchAiringStatus(

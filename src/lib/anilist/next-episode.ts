@@ -1,17 +1,33 @@
 import "server-only";
 
-const ANILIST_URL = "https://graphql.anilist.co";
+import { anilistQuery } from "./client";
 
-// Our anime rows store the MyAnimeList id as source_id (via Jikan), and AniList
-// lets you look a title up by `idMal`, so we can reuse that id without storing
-// AniList's own id. `nextAiringEpisode` is null when the show isn't airing.
+// Our anime rows store the MyAnimeList id (or AniList id when idMal is absent)
+// as source_id. Looking up both `idMal` and `id` via Page ensures either works
+// without HTTP 404. `nextAiringEpisode` is null when the show isn't airing.
 const NEXT_EPISODE_QUERY = `
-  query ($idMal: Int) {
-    Media(idMal: $idMal, type: ANIME) {
-      nextAiringEpisode { episode airingAt }
+  query ($id: Int) {
+    byMal: Page(page: 1, perPage: 1) {
+      media(idMal: $id, type: ANIME) {
+        nextAiringEpisode { episode airingAt }
+      }
+    }
+    byAl: Page(page: 1, perPage: 1) {
+      media(id: $id, type: ANIME) {
+        nextAiringEpisode { episode airingAt }
+      }
     }
   }
 `;
+
+type NextEpisodeQueryResult = {
+  byMal?: {
+    media?: Array<{ nextAiringEpisode?: { episode?: number; airingAt?: number } | null }> | null;
+  } | null;
+  byAl?: {
+    media?: Array<{ nextAiringEpisode?: { episode?: number; airingAt?: number } | null }> | null;
+  } | null;
+};
 
 export type AnilistNextEpisode = {
   episode: number;
@@ -21,28 +37,21 @@ export type AnilistNextEpisode = {
 
 /**
  * Fetches the next airing episode (number + exact timestamp) for an anime from
- * AniList, keyed by its MAL id. Returns null when the show isn't currently
- * airing, has no AniList entry, or on any failure.
+ * AniList, keyed by its MAL or AniList id. Returns null when the show isn't
+ * currently airing, has no AniList entry, or on any failure.
  */
 export async function getAnilistNextEpisode(malId: string): Promise<AnilistNextEpisode | null> {
   const id = Number.parseInt(malId, 10);
-  if (!Number.isFinite(id)) return null;
+  if (!Number.isFinite(id) || id <= 0) return null;
 
   try {
-    const res = await fetch(ANILIST_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query: NEXT_EPISODE_QUERY, variables: { idMal: id } }),
-      next: { revalidate: 3600 },
-    });
-    if (!res.ok) return null;
-
-    const json = (await res.json()) as {
-      data?: {
-        Media?: { nextAiringEpisode?: { episode?: number; airingAt?: number } | null } | null;
-      };
-    };
-    const nae = json.data?.Media?.nextAiringEpisode;
+    const data = await anilistQuery<NextEpisodeQueryResult>(
+      NEXT_EPISODE_QUERY,
+      { id },
+      { revalidate: 3600 },
+    );
+    const nae =
+      data.byMal?.media?.[0]?.nextAiringEpisode ?? data.byAl?.media?.[0]?.nextAiringEpisode;
     if (!nae || typeof nae.episode !== "number" || typeof nae.airingAt !== "number") {
       return null;
     }

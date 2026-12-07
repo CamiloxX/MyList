@@ -31,7 +31,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       </header>
 
       <SearchTabs current={searchType} />
-      <SearchInput defaultValue={trimmed} />
+      <SearchInput
+        defaultValue={trimmed}
+        placeholder={searchType === "anime" ? t("placeholderAnime") : t("placeholder")}
+      />
 
       {trimmed ? (
         <Suspense key={`${searchType}:${trimmed}`} fallback={<ResultsSkeleton />}>

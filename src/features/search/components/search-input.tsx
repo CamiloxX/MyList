@@ -2,13 +2,19 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 
 const QUERY_PARAM = "q";
 
-export function SearchInput({ defaultValue = "" }: { defaultValue?: string }) {
+export function SearchInput({
+  defaultValue = "",
+  placeholder,
+}: {
+  defaultValue?: string;
+  placeholder?: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -18,13 +24,29 @@ export function SearchInput({ defaultValue = "" }: { defaultValue?: string }) {
   const [value, setValue] = useState(defaultValue);
   const debounced = useDebouncedValue(value, 300);
 
-  useEffect(() => {
-    const current = searchParams.get(QUERY_PARAM) ?? "";
-    if (debounced === current) return;
+  // Track the last query value this component pushed to the URL so external
+  // navigations (HeaderSearch, CommandPalette, browser Back/Forward) sync into
+  // the input without triggering a stale router.replace back to the old query.
+  const lastPushedRef = useRef(defaultValue.trim());
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
-    const params = new URLSearchParams(searchParams.toString());
-    if (debounced) {
-      params.set(QUERY_PARAM, debounced);
+  useEffect(() => {
+    const incoming = defaultValue.trim();
+    if (incoming !== lastPushedRef.current) {
+      lastPushedRef.current = incoming;
+      setValue(defaultValue);
+    }
+  }, [defaultValue]);
+
+  useEffect(() => {
+    const next = debounced.trim();
+    if (next === lastPushedRef.current) return;
+
+    lastPushedRef.current = next;
+    const params = new URLSearchParams(searchParamsRef.current.toString());
+    if (next) {
+      params.set(QUERY_PARAM, next);
     } else {
       params.delete(QUERY_PARAM);
     }
@@ -32,14 +54,14 @@ export function SearchInput({ defaultValue = "" }: { defaultValue?: string }) {
     startTransition(() => {
       router.replace(queryString ? `${pathname}?${queryString}` : pathname);
     });
-  }, [debounced, pathname, router, searchParams]);
+  }, [debounced, pathname, router]);
 
   return (
     <Input
       type="search"
       value={value}
       onChange={(event) => setValue(event.target.value)}
-      placeholder={t("placeholder")}
+      placeholder={placeholder ?? t("placeholder")}
       autoFocus
       className="h-11"
     />

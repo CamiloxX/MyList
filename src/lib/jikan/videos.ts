@@ -1,40 +1,25 @@
 import "server-only";
 
-import { z } from "zod";
-import { jikanFetch } from "./client";
-
-const trailerSchema = z.object({
-  youtube_id: z.string().nullable().optional(),
-  url: z.string().nullable().optional(),
-});
-
-const animeDetailSchema = z.object({
-  trailer: trailerSchema.nullable().optional(),
-  title: z.string(),
-});
-
-const responseSchema = z.object({ data: animeDetailSchema });
+import { fetchAnilistMediaBySourceId } from "@/lib/anilist/media";
+import { mapAnilistToJikanAnime } from "@/lib/anilist/transform";
+import { jikanTitle } from "./search";
 
 export type JikanTrailer = { youtubeKey: string; name: string };
 
 /**
- * Returns the YouTube trailer attached to a Jikan/MyAnimeList anime entry.
- * MAL ships a single canonical trailer per anime (or none), so this is a
- * straight read of `data.trailer.youtube_id`. Returns null on network errors
- * or when the entry has no trailer.
- *
- * Cached for 24h; MAL rarely updates trailers and Jikan has a soft rate limit
- * we want to respect.
+ * Returns the YouTube trailer attached to an anime entry on AniList, keyed by
+ * MAL or AniList id. Returns null when no YouTube trailer exists or on error.
  */
 export async function getJikanTrailer(malId: string): Promise<JikanTrailer | null> {
   try {
-    const raw = await jikanFetch<unknown>(`/anime/${malId}`, { revalidate: 86400 });
-    const parsed = responseSchema.parse(raw);
-    const youtubeKey = parsed.data.trailer?.youtube_id;
-    if (!youtubeKey) return null;
-    return { youtubeKey, name: parsed.data.title };
+    const media = await fetchAnilistMediaBySourceId(malId, 86400);
+    if (!media?.trailer?.id || media.trailer.site?.toLowerCase() !== "youtube") {
+      return null;
+    }
+    const name = jikanTitle(mapAnilistToJikanAnime(media));
+    return { youtubeKey: media.trailer.id, name };
   } catch (error) {
-    console.warn("[jikan-trailer] failed:", error);
+    console.warn("[anilist-trailer] failed:", error);
     return null;
   }
 }

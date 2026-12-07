@@ -67,7 +67,7 @@
       "linkNotAnime": "Ese título no es un anime",
       "linkNotSeries": "Ese título no es una serie de TMDB",
       "tmdbTab": "TMDB (pelis y series)",
-      "animeTab": "Anime (MyAnimeList)",
+      "animeTab": "Anime (AniList)",
       "titleFallback": "Título #{id}",
       "season": "Temporada",
       "seasonNumber": "T{n}",
@@ -171,7 +171,7 @@
     "retry": "Reintentar",
     "goHome": "Ir a mi biblioteca",
     "discoverTitle": "No pudimos cargar Descubrir",
-    "discoverDescription": "Alguna fuente externa (TMDB, OMDb o Jikan) no respondió. Suele arreglarse reintentando."
+    "discoverDescription": "Alguna fuente externa (TMDB, OMDb o AniList) no respondió. Suele arreglarse reintentando."
   },
   "calendar": {
     "prevMonth": "Mes anterior",
@@ -463,11 +463,12 @@
     "subtitleTmdb": "Pelis y series desde TMDB.",
     "subtitleAnime": "Anime desde AniList.",
     "placeholder": "Buscar pelis o series...",
+    "placeholderAnime": "Buscar anime...",
     "headerPlaceholder": "Buscar...",
     "emptyPrompt": "Escribe el nombre de algo para empezar.",
     "noResultsTmdb": "No encontramos nada para \"{query}\".",
     "noResultsAnime": "No encontramos anime para \"{query}\".",
-    "animeUnavailable": "El catálogo de anime (MyAnimeList) no responde ahora mismo. Inténtalo de nuevo en un momento.",
+    "animeUnavailable": "El catálogo de anime (AniList) no responde ahora mismo. Inténtalo de nuevo en un momento.",
     "tabs": {
       "aria": "Tipo de búsqueda",
       "tmdb": "Pelis y series",

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { evaluateAndPersist } from "@/features/badges/evaluator";
 import type { BadgeDefinition } from "@/features/badges/types";
+import { getAnilistStreamingProviders } from "@/lib/anilist/streaming";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { createClient } from "@/lib/supabase/server";
 import { getTmdbTvAiringStatus } from "@/lib/tmdb/tv";
@@ -473,9 +474,7 @@ export async function pickRandomPendingMediaItem(
   return { ok: true, item: picked };
 }
 
-type JikanStreamingEntry = { name?: string; url?: string };
-
-/** Anime providers we prefer when Jikan lists several (in priority order). */
+/** Anime providers we prefer when AniList lists several (in priority order). */
 const PREFERRED_ANIME_PROVIDERS = ["crunchyroll", "netflix", "amazon prime video", "disney plus"];
 
 /**
@@ -558,21 +557,16 @@ export async function getMediaWatchUrl(id: string): Promise<string> {
 
   if (item.source === "anilist") {
     try {
-      // Jikan returns real per-provider URLs, so we can link straight to them.
-      const res = await fetch(`https://api.jikan.moe/v4/anime/${item.source_id}/streaming`);
-      if (res.ok) {
-        const json = (await res.json()) as { data?: JikanStreamingEntry[] };
-        const entries = json.data ?? [];
-        if (entries.length > 0) {
-          const preferred = entries.find((p) =>
-            PREFERRED_ANIME_PROVIDERS.includes((p.name ?? "").toLowerCase()),
-          );
-          const chosen = preferred ?? entries[0];
-          if (chosen?.url) return chosen.url;
-        }
+      const entries = await getAnilistStreamingProviders(item.source_id);
+      if (entries.length > 0) {
+        const preferred = entries.find((p) =>
+          PREFERRED_ANIME_PROVIDERS.includes(p.name.toLowerCase()),
+        );
+        const chosen = preferred ?? entries[0];
+        if (chosen?.url) return chosen.url;
       }
     } catch (e) {
-      console.warn("[getMediaWatchUrl] Failed to fetch Jikan streaming info:", e);
+      console.warn("[getMediaWatchUrl] Failed to fetch AniList streaming info:", e);
     }
     return justWatchFallback;
   }

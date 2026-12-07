@@ -1,31 +1,17 @@
 import "server-only";
 
-import { jikanFetch } from "./client";
-import { type JikanAnime, jikanSearchResponseSchema } from "./schemas";
+import { searchAnilistAnime } from "@/lib/anilist/media";
+import type { JikanAnime } from "./schemas";
 
 export type { JikanAnime } from "./schemas";
 
 /**
- * Search Jikan (MyAnimeList) for anime by free-text query.
- * Note: AniList was the originally chosen anime source, but its public
- * `search:` parameter was returning empty for any query at the time of
- * implementation (2026-05-10). Jikan was reliable in side-by-side tests,
- * so we use it as the active anime source.
+ * Search AniList GraphQL for anime by free-text query.
+ * Preserves the `searchJikan` export name and `JikanAnime` shape so existing
+ * search, watch-order, and admin pickers work seamlessly without Jikan.
  */
 export async function searchJikan(query: string): Promise<JikanAnime[]> {
-  if (!query.trim()) return [];
-
-  const raw = await jikanFetch<unknown>("/anime", {
-    query: { q: query, limit: 15, order_by: "popularity", sort: "asc" },
-    revalidate: 0,
-  });
-
-  const parsed = jikanSearchResponseSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new Error(`Jikan returned an unexpected payload: ${parsed.error.message}`);
-  }
-
-  return parsed.data.data;
+  return searchAnilistAnime(query);
 }
 
 /** Display title preference: english → romaji (title) → japanese. */
@@ -38,7 +24,7 @@ export function jikanTitle(item: JikanAnime): string {
   );
 }
 
-/** Original (japanese) title, if different from the display title. */
+/** Original (romaji/japanese) title, if different from the display title. */
 export function jikanOriginalTitle(item: JikanAnime): string | undefined {
   const display = jikanTitle(item);
   const original = item.title?.trim() || item.title_japanese?.trim();
@@ -57,23 +43,25 @@ export function jikanPoster(item: JikanAnime): string | null {
 }
 
 /**
- * Jikan sometimes returns image URLs hosted on `myanimelist.net` and sometimes
- * on `cdn.myanimelist.net`. The first form gets blocked by Next's image
- * optimizer when local DNS resolves it to a private IP (VPN/WARP/captive
- * setups). Rewriting to the CDN avoids the issue without changing the asset.
+ * Legacy MAL entries may still carry `myanimelist.net` image URLs in stored
+ * metadata. The first form gets blocked by Next's image optimizer when local DNS
+ * resolves it to a private IP (VPN/WARP/captive setups). Rewriting to the CDN
+ * avoids the issue without changing the asset; AniList CDN URLs pass untouched.
  */
 function normalizeMalImageUrl(url: string | null): string | null {
   if (!url) return null;
   return url.replace(/^https?:\/\/myanimelist\.net\//, "https://cdn.myanimelist.net/");
 }
 
-/** Spanish label for Jikan media type. */
+/** Spanish label for anime media type. */
 export function jikanFormatLabel(item: JikanAnime): string {
   switch (item.type) {
     case "Movie":
       return "Película";
     case "TV":
       return "TV";
+    case "TV Short":
+      return "TV Corto";
     case "OVA":
       return "OVA";
     case "ONA":
@@ -87,7 +75,7 @@ export function jikanFormatLabel(item: JikanAnime): string {
   }
 }
 
-/** Extract numeric duration in minutes from Jikan's `duration` string (e.g. "23 min per ep"). */
+/** Extract numeric duration in minutes from `duration` string (e.g. "23 min per ep"). */
 export function jikanDurationMinutes(item: JikanAnime): number | null {
   if (!item.duration) return null;
   const match = item.duration.match(/(\d+)\s*min/);

@@ -1,16 +1,36 @@
 import "server-only";
 
-const ANILIST_URL = "https://graphql.anilist.co";
+import { anilistQuery } from "./client";
 
-// Anime rows store the MAL id; AniList looks titles up by `idMal`. `externalLinks`
-// carries streaming sites with a brand `icon` (a small logo) and a deep link.
+// Anime rows store the MAL id (or AniList id when idMal is absent); query both
+// `idMal` and `id` via Page. `externalLinks` carries streaming sites with a
+// brand `icon` (a small logo) and a deep link.
 const STREAMING_QUERY = `
-  query ($idMal: Int) {
-    Media(idMal: $idMal, type: ANIME) {
-      externalLinks { site url type icon }
+  query ($id: Int) {
+    byMal: Page(page: 1, perPage: 1) {
+      media(idMal: $id, type: ANIME) {
+        externalLinks { site url type icon }
+      }
+    }
+    byAl: Page(page: 1, perPage: 1) {
+      media(id: $id, type: ANIME) {
+        externalLinks { site url type icon }
+      }
     }
   }
 `;
+
+type StreamingLink = {
+  site?: string | null;
+  url?: string | null;
+  type?: string | null;
+  icon?: string | null;
+};
+
+type StreamingQueryResult = {
+  byMal?: { media?: Array<{ externalLinks?: StreamingLink[] | null }> | null } | null;
+  byAl?: { media?: Array<{ externalLinks?: StreamingLink[] | null }> | null } | null;
+};
 
 export type AnimeStreamingProvider = {
   /** Provider/site name (e.g. "Crunchyroll"). */
@@ -34,36 +54,24 @@ function safeIcon(icon: string | null | undefined): string | null {
 
 /**
  * Streaming providers for an anime from AniList's `externalLinks` (filtered to
- * STREAMING), keyed by MAL id. Each carries the site name, a deep link, and a
- * brand icon URL when AniList has one. Returns an empty array on any failure or
- * when there are no streaming links. Cached 24h.
+ * STREAMING), keyed by MAL or AniList id. Each carries the site name, a deep
+ * link, and a brand icon URL when AniList has one. Returns an empty array on
+ * any failure or when there are no streaming links. Cached 24h.
  */
 export async function getAnilistStreamingProviders(
   malId: string,
 ): Promise<AnimeStreamingProvider[]> {
   const id = Number.parseInt(malId, 10);
-  if (!Number.isFinite(id)) return [];
+  if (!Number.isFinite(id) || id <= 0) return [];
 
   try {
-    const res = await fetch(ANILIST_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ query: STREAMING_QUERY, variables: { idMal: id } }),
-      next: { revalidate: 86400 },
-    });
-    if (!res.ok) return [];
-
-    const json = (await res.json()) as {
-      data?: {
-        Media?: {
-          externalLinks?:
-            | { site?: string; url?: string; type?: string; icon?: string | null }[]
-            | null;
-        } | null;
-      };
-    };
-
-    const links = json.data?.Media?.externalLinks ?? [];
+    const data = await anilistQuery<StreamingQueryResult>(
+      STREAMING_QUERY,
+      { id },
+      { revalidate: 86400 },
+    );
+    const links =
+      data.byMal?.media?.[0]?.externalLinks ?? data.byAl?.media?.[0]?.externalLinks ?? [];
     const seen = new Set<string>();
     const out: AnimeStreamingProvider[] = [];
     for (const link of links) {

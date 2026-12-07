@@ -6,6 +6,8 @@ const schema = z.object({
   // Optional for now: only required for trusted-server admin tasks that bypass RLS.
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
   TMDB_API_KEY: z.string().min(1),
+  // AniList GraphQL endpoint for anime metadata/search (public, no API key required).
+  ANILIST_API_URL: z.string().url().default("https://graphql.anilist.co"),
   // Optional. When present, the Discover feature shows IMDb / Rotten Tomatoes
   // badges on each card. Get a free key at https://www.omdbapi.com/apikey.aspx.
   OMDB_API_KEY: z.string().min(1).optional(),
@@ -30,6 +32,7 @@ const schema = z.object({
 const parsed = schema.safeParse({
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || undefined,
   TMDB_API_KEY: process.env.TMDB_API_KEY,
+  ANILIST_API_URL: process.env.ANILIST_API_URL || undefined,
   OMDB_API_KEY: process.env.OMDB_API_KEY || undefined,
   LOADING_DEMO_MS: process.env.LOADING_DEMO_MS || undefined,
   VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY || undefined,
