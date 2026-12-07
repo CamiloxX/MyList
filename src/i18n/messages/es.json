@@ -1207,5 +1207,13 @@
         "spinOff": "Spin-off"
       }
     }
+  },
+  "externalRatings": {
+    "imdbTooltip": "IMDb: {score} / 10",
+    "rtCriticsOnlyTooltip": "Rotten Tomatoes: {critics}% crítica",
+    "rtBothTooltip": "Rotten Tomatoes: {critics}% crítica · {audience}% audiencia",
+    "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audiencia",
+    "filmaffinityTooltip": "FilmAffinity: {score} / 10",
+    "metacriticTooltip": "Metacritic: {score} / 100"
   }
 }

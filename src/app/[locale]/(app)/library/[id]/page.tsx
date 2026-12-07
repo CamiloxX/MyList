@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { getTitleBadges } from "@/features/badges/queries";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
+import { RatingsBadge } from "@/features/discover/components/ratings-badge";
 import { getMediaWatchUrl } from "@/features/library/actions";
 import { NextEpisodeCard } from "@/features/library/components/next-episode-card";
 import { NotifyEpisodesToggle } from "@/features/library/components/notify-episodes-toggle";
@@ -23,6 +24,7 @@ import { DesktopSeriesDetail } from "@/features/library-v2/components/desktop-se
 import { TitleBadgesCard } from "@/features/library-v2/components/title-badges-card";
 import { WatchOrderSection } from "@/features/library-v2/components/watch-order-section";
 import { type AnimeStreamingItem, resolveAnimeStreaming } from "@/features/library-v2/detail-data";
+import { fetchTitleRatings } from "@/features/library-v2/ratings";
 import { AddToListButton } from "@/features/lists/components/add-to-list-button";
 import { getListsForItem } from "@/features/lists/queries";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
@@ -74,6 +76,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
     nextEpisode,
     listMemberships,
     titleBadges,
+    ratings,
   ] = await Promise.all([
     getMediaWatchUrl(id).catch(() => null),
     supabase
@@ -87,6 +90,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
     fetchNextEpisode(item.source, item.kind, item.source_id),
     getListsForItem(item.id),
     getTitleBadges(item),
+    fetchTitleRatings(item.source, item.kind, item.source_id),
   ]);
 
   const entriesList = entries ?? [];
@@ -186,7 +190,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
             ) : null}
           </div>
           <div className="flex flex-col gap-3">
-            <header className="flex flex-col gap-1">
+            <header className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-semibold tracking-tight drop-shadow-sm">
                   {item.title}
@@ -213,6 +217,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
               {item.original_title && item.original_title !== item.title ? (
                 <p className="text-sm text-muted-foreground">{item.original_title}</p>
               ) : null}
+              {ratings ? <RatingsBadge ratings={ratings} variant="detail" /> : null}
             </header>
             <div className="flex flex-wrap items-center gap-2">
               <StatusSelect id={item.id} current={item.status as MediaStatus} />

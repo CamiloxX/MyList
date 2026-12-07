@@ -14,6 +14,7 @@ import { TrailerButton } from "@/features/library/components/trailer-button";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
 import { redirect } from "@/i18n/navigation";
 import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
+import { hasAnyExternalRating } from "@/lib/ratings/parsers";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbImage } from "@/lib/tmdb/images";
 import { cn } from "@/lib/utils";
@@ -69,6 +70,7 @@ export async function DesktopTitlePreview({
   const preview = await loadTitlePreview(src, knd, sourceId);
   if (!preview) notFound();
 
+  const hasExternalRatings = hasAnyExternalRating(preview.ratings);
   const [t, format] = await Promise.all([getTranslations(), getFormatter()]);
   const backdropSrc = normalizePosterSrc(preview.backdropUrl);
   const posterSrc = normalizePosterSrc(preview.posterUrl);
@@ -237,7 +239,7 @@ export async function DesktopTitlePreview({
               <p className="text-sm text-muted-foreground">{preview.originalTitle}</p>
             ) : null}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              {preview.score ? (
+              {!hasExternalRatings && preview.score ? (
                 <span className="flex items-center gap-1 font-semibold text-amber-500">
                   <StarIcon className="size-4 fill-current" aria-hidden />
                   {preview.score}
@@ -265,7 +267,9 @@ export async function DesktopTitlePreview({
                 </>
               ) : null}
             </div>
-            {preview.ratings ? <RatingsBadge ratings={preview.ratings} /> : null}
+            {hasExternalRatings && preview.ratings ? (
+              <RatingsBadge ratings={preview.ratings} variant="detail" />
+            ) : null}
           </div>
         </div>
       </header>

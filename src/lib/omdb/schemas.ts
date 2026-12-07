@@ -32,12 +32,26 @@ const omdbMissSchema = z.object({
 export const omdbResponseSchema = z.discriminatedUnion("Response", [omdbHitSchema, omdbMissSchema]);
 export type OmdbResponse = z.infer<typeof omdbResponseSchema>;
 
-/** Normalized rating set we expose to UI components. All fields are optional. */
+/** Normalized multi-source external rating set exposed to UI components. */
 export type OmdbRatings = {
-  /** IMDb rating, e.g. "8.5" (out of 10). */
+  /** IMDb rating, e.g. "9.5" (out of 10). */
   imdb: string | null;
-  /** Rotten Tomatoes "Tomatometer" percentage, e.g. "94". */
+  /** Canonical IMDb title URL when known. */
+  imdbUrl?: string | null;
+  /** Rotten Tomatoes Critics ("Tomatometer") percentage, e.g. "96". */
   rottenTomatoes: string | null;
-  /** Metacritic score, e.g. "84" (out of 100). */
+  /** Rotten Tomatoes Audience ("Popcornmeter") percentage, e.g. "97". */
+  rottenTomatoesAudience?: string | null;
+  /** Canonical Rotten Tomatoes URL when known. */
+  rottenTomatoesUrl?: string | null;
+  /** FilmAffinity rating, e.g. "8.8" (out of 10). */
+  filmaffinity?: string | null;
+  /** Canonical FilmAffinity Spanish URL when known. */
+  filmaffinityUrl?: string | null;
+  /** Metacritic Metascore, e.g. "87" (out of 100). */
   metacritic: string | null;
+  /** Canonical Metacritic URL when known. */
+  metacriticUrl?: string | null;
 };
+
+export type ExternalRatings = OmdbRatings;

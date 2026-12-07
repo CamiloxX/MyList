@@ -2,24 +2,20 @@ import "server-only";
 
 import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
+import { getAggregatedRatings } from "@/lib/ratings/aggregator";
 import { getImdbId } from "@/lib/tmdb/discover";
 
 /**
- * OMDb RT/IMDb/Metacritic ratings for a single TMDB title (resolves its IMDb id
- * first). Returns null for anime or anything without an IMDb match, or when
- * OMDB_API_KEY isn't configured — callers then omit the badge.
+ * Aggregates IMDb, Rotten Tomatoes (critics + audience), FilmAffinity, and
+ * Metacritic ratings for a single movie, series, or anime title. Returns null
+ * when no external score is available — callers then fall back to the source star.
  */
 export async function fetchTitleRatings(
   source: string,
   kind: string,
   sourceId: string,
 ): Promise<OmdbRatings | null> {
-  if (source !== "tmdb" || (kind !== "movie" && kind !== "tv")) return null;
-  const tmdbId = Number.parseInt(sourceId, 10);
-  if (!Number.isFinite(tmdbId)) return null;
-  const imdbId = await getImdbId(tmdbId, kind).catch(() => null);
-  if (!imdbId) return null;
-  return getOmdbRatings(imdbId).catch(() => null);
+  return getAggregatedRatings(source, kind, sourceId).catch(() => null);
 }
 
 /**
@@ -35,7 +31,8 @@ export async function fetchPosterRatings(
 
   const settled = await Promise.allSettled(
     items.map(async (item) => {
-      const ratings = await fetchTitleRatings("tmdb", item.kind, String(item.id));
+      const imdbId = await getImdbId(item.id, item.kind).catch(() => null);
+      const ratings = imdbId ? await getOmdbRatings(imdbId).catch(() => null) : null;
       return ratings ? ([`${item.kind}-${item.id}`, ratings] as const) : null;
     }),
   );

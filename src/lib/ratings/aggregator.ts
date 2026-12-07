@@ -1,0 +1,214 @@
+import "server-only";
+
+import { getOmdbRatings } from "@/lib/omdb/client";
+import type { OmdbRatings } from "@/lib/omdb/schemas";
+import { getImdbId } from "@/lib/tmdb/discover";
+import {
+  FA_ID_RE,
+  hasAnyExternalRating,
+  IMDB_ID_RE,
+  type ParsedWikidataMetadata,
+  parseFilmaffinityHtml,
+  parseMetacriticHtml,
+  parseRottenTomatoesHtml,
+  parseTenScaleScore,
+  parseWikidataBindings,
+  type WikidataBinding,
+} from "./parsers";
+
+/** Revalidate external aggregator scores once per week. */
+const RATINGS_REVALIDATE_SECONDS = 60 * 60 * 24 * 7;
+const FETCH_TIMEOUT_MS = 3500;
+
+const PUBLIC_WEB_HEADERS: Record<string, string> = {
+  "User-Agent": "Mozilla/5.0 (compatible; MyListMetadata/1.0; +https://my-list-henna.vercel.app)",
+  "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+};
+
+const API_HEADERS: Record<string, string> = {
+  "User-Agent": "MyListMetadata/1.0 (+https://my-list-henna.vercel.app)",
+  Accept: "application/json",
+};
+
+async function fetchTextSafe(url: string, headers: Record<string, string>): Promise<string | null> {
+  try {
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      next: { revalidate: RATINGS_REVALIDATE_SECONDS },
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJsonSafe(url: string, headers: Record<string, string>): Promise<unknown> {
+  try {
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      next: { revalidate: RATINGS_REVALIDATE_SECONDS },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function resolveWikidataMetadata(
+  source: string,
+  kind: string,
+  sourceId: string,
+  preResolvedImdbId: string | null,
+): Promise<ParsedWikidataMetadata> {
+  const empty: ParsedWikidataMetadata = {
+    imdbId: preResolvedImdbId,
+    rtId: null,
+    mcId: null,
+    faId: null,
+    scores: {
+      imdb: null,
+      rottenTomatoes: null,
+      metacritic: null,
+      filmaffinity: null,
+    },
+  };
+
+  const trimmedId = sourceId.trim();
+  const safeNumericId = /^\d+$/.test(trimmedId) ? trimmedId : null;
+  const safeImdbId =
+    preResolvedImdbId && IMDB_ID_RE.test(preResolvedImdbId) ? preResolvedImdbId : null;
+
+  const clauses: string[] = [];
+  if (source === "tmdb" && safeNumericId) {
+    if (kind === "movie") {
+      clauses.push(`{ ?item wdt:P4947 "${safeNumericId}" . }`);
+    } else if (kind === "tv") {
+      clauses.push(`{ ?item wdt:P4983 "${safeNumericId}" . }`);
+    }
+  } else if (source === "anilist" && safeNumericId) {
+    clauses.push(`{ ?item wdt:P8729 "${safeNumericId}" . }`);
+    clauses.push(
+      `{ ?sub wdt:P8729 "${safeNumericId}" . ?sub (wdt:P179|wdt:P361|wdt:P144|^wdt:P527) ?item . }`,
+    );
+  }
+
+  if (safeImdbId) {
+    clauses.push(`{ ?item wdt:P345 "${safeImdbId}" . }`);
+  }
+
+  if (clauses.length === 0) return empty;
+
+  const sparql = `
+SELECT ?imdb ?rt ?mc ?fa ?score ?by WHERE {
+  ${clauses.join("\n  UNION\n  ")}
+  OPTIONAL { ?item wdt:P345 ?imdb . }
+  OPTIONAL { ?item wdt:P1258 ?rt . }
+  OPTIONAL { ?item wdt:P1712 ?mc . }
+  OPTIONAL { ?item wdt:P480 ?fa . }
+  OPTIONAL {
+    ?item p:P444 ?stmt .
+    ?stmt ps:P444 ?score .
+    OPTIONAL { ?stmt pq:P447 ?by . }
+  }
+} LIMIT 24`;
+
+  const url = `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`;
+  const raw = await fetchJsonSafe(url, API_HEADERS);
+  if (!raw || typeof raw !== "object") return empty;
+
+  const results = (raw as { results?: { bindings?: unknown } }).results;
+  const bindings = Array.isArray(results?.bindings) ? (results.bindings as WikidataBinding[]) : [];
+  const parsed = parseWikidataBindings(bindings);
+  return {
+    ...parsed,
+    imdbId: parsed.imdbId ?? safeImdbId,
+  };
+}
+
+async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<string | null> {
+  if (!IMDB_ID_RE.test(imdbId)) return null;
+  const primaryType = kind === "movie" ? "movie" : "series";
+  const candidateTypes =
+    kind === "anime" ? ([primaryType, "movie"] as const) : ([primaryType] as const);
+
+  for (const mediaType of candidateTypes) {
+    const raw = await fetchJsonSafe(
+      `https://v3-cinemeta.strem.io/meta/${mediaType}/${imdbId}.json`,
+      API_HEADERS,
+    );
+    if (!raw || typeof raw !== "object") continue;
+    const meta = (raw as { meta?: { imdbRating?: unknown } }).meta;
+    const rawRating = meta?.imdbRating;
+    const parsed =
+      typeof rawRating === "string" || typeof rawRating === "number"
+        ? parseTenScaleScore(String(rawRating))
+        : null;
+    if (parsed) return parsed;
+  }
+
+  return null;
+}
+
+/**
+ * Aggregates live ratings for a single movie, series, or anime from IMDb,
+ * Rotten Tomatoes (critics + audience), FilmAffinity, and Metacritic using
+ * TMDB external IDs, Wikidata SPARQL links, Cinemeta, OMDb (when configured),
+ * and public Schema.org metadata — never requiring extra user API keys.
+ */
+export async function getAggregatedRatings(
+  source: string,
+  kind: string,
+  sourceId: string,
+): Promise<OmdbRatings | null> {
+  if (source !== "tmdb" && source !== "anilist") return null;
+
+  let tmdbImdbId: string | null = null;
+  if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
+    const numericId = Number.parseInt(sourceId, 10);
+    if (Number.isFinite(numericId)) {
+      tmdbImdbId = await getImdbId(numericId, kind).catch(() => null);
+    }
+  }
+
+  const wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId);
+  const imdbId = wiki.imdbId ?? tmdbImdbId;
+
+  const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;
+  const mcUrl = wiki.mcId ? `https://www.metacritic.com/${wiki.mcId}/` : null;
+  const faUrl =
+    wiki.faId && FA_ID_RE.test(wiki.faId)
+      ? `https://www.filmaffinity.com/es/film${wiki.faId}.html`
+      : null;
+  const imdbUrl =
+    imdbId && IMDB_ID_RE.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null;
+
+  const [omdb, cinemetaImdb, rtHtml, mcHtml, faHtml] = await Promise.all([
+    imdbId ? getOmdbRatings(imdbId).catch(() => null) : Promise.resolve(null),
+    imdbId ? fetchCinemetaImdbRating(imdbId, kind) : Promise.resolve(null),
+    rtUrl ? fetchTextSafe(rtUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+    mcUrl ? fetchTextSafe(mcUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+    faUrl ? fetchTextSafe(faUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
+  ]);
+
+  const rtParsed = rtHtml ? parseRottenTomatoesHtml(rtHtml) : { critics: null, audience: null };
+  const mcParsed = mcHtml ? parseMetacriticHtml(mcHtml) : null;
+  const faParsed = faHtml ? parseFilmaffinityHtml(faHtml) : null;
+
+  const ratings: OmdbRatings = {
+    imdb: cinemetaImdb ?? omdb?.imdb ?? wiki.scores.imdb ?? null,
+    imdbUrl,
+    rottenTomatoes: rtParsed.critics ?? omdb?.rottenTomatoes ?? wiki.scores.rottenTomatoes ?? null,
+    rottenTomatoesAudience: rtParsed.audience ?? null,
+    rottenTomatoesUrl: rtUrl,
+    filmaffinity: faParsed ?? wiki.scores.filmaffinity ?? null,
+    filmaffinityUrl: faUrl,
+    metacritic: mcParsed ?? omdb?.metacritic ?? wiki.scores.metacritic ?? null,
+    metacriticUrl: mcUrl,
+  };
+
+  return hasAnyExternalRating(ratings) ? ratings : null;
+}

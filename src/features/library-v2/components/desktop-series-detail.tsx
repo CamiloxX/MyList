@@ -27,6 +27,7 @@ import type { MediaStatus } from "@/features/library/status";
 import { AddToListButton } from "@/features/lists/components/add-to-list-button";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
 import { Link } from "@/i18n/navigation";
+import { hasAnyExternalRating } from "@/lib/ratings/parsers";
 import { cn } from "@/lib/utils";
 import {
   getBackdropUrl,
@@ -70,6 +71,7 @@ export async function DesktopSeriesDetail({
   const format = await getFormatter();
   const synopsis = getSynopsis(item);
   const score = getSourceScore(item);
+  const hasExternalRatings = hasAnyExternalRating(ratings);
   const genreNames = await resolveGenreNames(item);
   const backdropUrl = await getBackdropUrl(item);
 
@@ -242,7 +244,7 @@ export async function DesktopSeriesDetail({
             ) : null}
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              {score ? (
+              {!hasExternalRatings && score ? (
                 <span className="flex items-center gap-1 font-semibold text-amber-500">
                   <StarIcon className="size-4 fill-current" aria-hidden />
                   {score}
@@ -256,7 +258,9 @@ export async function DesktopSeriesDetail({
                 </>
               ) : null}
             </div>
-            {ratings ? <RatingsBadge ratings={ratings} /> : null}
+            {hasExternalRatings && ratings ? (
+              <RatingsBadge ratings={ratings} variant="detail" />
+            ) : null}
           </div>
         </div>
       </header>
@@ -305,7 +309,7 @@ export async function DesktopSeriesDetail({
           ) : null}
 
           <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold tracking-tight">
                 {t("library.detail.history")}
               </h2>
