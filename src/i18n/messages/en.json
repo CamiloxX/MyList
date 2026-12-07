@@ -1288,5 +1288,9 @@
   "similar": {
     "title": "If you liked this",
     "subtitle": "Similar titles and recommendations you might enjoy."
+  },
+  "carousel": {
+    "scrollPrev": "Scroll left",
+    "scrollNext": "Scroll right"
   }
 }

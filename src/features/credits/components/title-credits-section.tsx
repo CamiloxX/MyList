@@ -1,6 +1,7 @@
 import { Building2Icon, ClapperboardIcon, UserIcon, UsersIcon } from "lucide-react";
 import Image from "next/image";
 import { getTranslations } from "next-intl/server";
+import { HorizontalRail } from "@/components/horizontal-rail";
 import { Link } from "@/i18n/navigation";
 import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import { getTitleCredits } from "../queries";
@@ -119,17 +120,20 @@ export async function TitleCreditsSection({ source, kind, sourceId }: Props) {
       ) : null}
 
       {credits.cast.length > 0 ? (
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <UsersIcon className="size-4 text-primary" aria-hidden />
-            <h2 className="text-lg font-semibold tracking-tight">{t("credits.castTitle")}</h2>
-          </div>
-          <div className="scrollbar-subtle -mx-1 flex max-w-full snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
-            {credits.cast.map((member) => (
-              <CastCard key={member.key} member={member} />
-            ))}
-          </div>
-        </div>
+        <HorizontalRail
+          prevLabel={t("carousel.scrollPrev")}
+          nextLabel={t("carousel.scrollNext")}
+          header={
+            <div className="flex items-center gap-2">
+              <UsersIcon className="size-4 text-primary" aria-hidden />
+              <h2 className="text-lg font-semibold tracking-tight">{t("credits.castTitle")}</h2>
+            </div>
+          }
+        >
+          {credits.cast.map((member) => (
+            <CastCard key={member.key} member={member} />
+          ))}
+        </HorizontalRail>
       ) : null}
     </section>
   );

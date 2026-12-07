@@ -41,6 +41,11 @@
   --sidebar-ring: #6a0db6;
   --skeleton-base: #efe6f6;
   --skeleton-shine: rgba(254, 247, 228, 0.78);
+  --scrollbar-track: rgba(106, 13, 182, 0.07);
+  --scrollbar-thumb-from: rgba(106, 13, 182, 0.5);
+  --scrollbar-thumb-to: rgba(253, 87, 101, 0.5);
+  --scrollbar-thumb-hover-from: #6a0db6;
+  --scrollbar-thumb-hover-to: #fd5765;
 }
 
 /* Dark theme tokens — declared once, applied in two ways:
@@ -83,6 +88,11 @@
   --sidebar-ring: #fd5765;
   --skeleton-base: #2a1137;
   --skeleton-shine: rgba(254, 247, 228, 0.08);
+  --scrollbar-track: rgba(254, 247, 228, 0.06);
+  --scrollbar-thumb-from: rgba(253, 87, 101, 0.58);
+  --scrollbar-thumb-to: rgba(168, 85, 247, 0.58);
+  --scrollbar-thumb-hover-from: #fd5765;
+  --scrollbar-thumb-hover-to: #a855f7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -121,6 +131,11 @@
     --sidebar-ring: #fd5765;
     --skeleton-base: #2a1137;
     --skeleton-shine: rgba(254, 247, 228, 0.08);
+    --scrollbar-track: rgba(254, 247, 228, 0.06);
+    --scrollbar-thumb-from: rgba(253, 87, 101, 0.58);
+    --scrollbar-thumb-to: rgba(168, 85, 247, 0.58);
+    --scrollbar-thumb-hover-from: #fd5765;
+    --scrollbar-thumb-hover-to: #a855f7;
   }
 }
 
@@ -353,53 +368,70 @@
   }
 }
 
-/* App-wide subtle scrollbars — replaces the heavy default/white OS scrollbar
-   everywhere (the page itself + every scroll container). Thin, theme-tinted,
-   track-less. Modern Chrome/Firefox honor scrollbar-width/-color; older
-   Chromium uses the ::-webkit-scrollbar rules below. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 38%, transparent) transparent;
+/* App-wide branded capsule scrollbars — Chromium 121+ suppresses ::-webkit-scrollbar
+   whenever standard scrollbar-width/scrollbar-color are set unconditionally (bringing back
+   native OS arrow triangles). Scope scrollbar-width solely to Firefox/browsers without
+   ::-webkit-scrollbar so WebKit/Blink render our sleek, arrow-free capsule bars everywhere. */
+@supports not selector(::-webkit-scrollbar) {
+  *,
+  .scrollbar-subtle {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb-from) var(--scrollbar-track);
+  }
 }
+
 *::-webkit-scrollbar {
   width: 10px;
-  height: 10px;
+  height: 8px;
 }
-*::-webkit-scrollbar-track {
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-corner {
   background: transparent;
 }
+*::-webkit-scrollbar-track {
+  background-color: var(--scrollbar-track);
+  border-radius: 9999px;
+  margin: 4px;
+}
 *::-webkit-scrollbar-thumb {
-  background-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  background-image: linear-gradient(135deg, var(--scrollbar-thumb-from), var(--scrollbar-thumb-to));
   border-radius: 9999px;
   border: 2px solid transparent;
+  background-origin: padding-box;
   background-clip: padding-box;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+  background-image: linear-gradient(
+    135deg,
+    var(--scrollbar-thumb-hover-from),
+    var(--scrollbar-thumb-hover-to)
+  );
+}
+*::-webkit-scrollbar-thumb:active {
+  border-width: 1.5px;
+  background-image: linear-gradient(
+    135deg,
+    var(--scrollbar-thumb-hover-from),
+    var(--scrollbar-thumb-hover-to)
+  );
 }
 
-/* Subtle, theme-aware scrollbar for in-app scroll containers (e.g. the desktop
-   sidebar) — replaces the heavy default/white OS scrollbar. Thin track-less
-   thumb that uses the muted-foreground token so it reads in light and dark. */
-.scrollbar-subtle {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent) transparent;
-}
+/* Finer 7px branded capsule rail for horizontal card rails and sidebar scroll containers. */
 .scrollbar-subtle::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 .scrollbar-subtle::-webkit-scrollbar-track {
-  background: transparent;
+  background-color: var(--scrollbar-track);
+  border-radius: 9999px;
+  margin: 2px;
 }
 .scrollbar-subtle::-webkit-scrollbar-thumb {
-  background-color: color-mix(in oklch, var(--muted-foreground) 28%, transparent);
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.scrollbar-subtle:hover::-webkit-scrollbar-thumb {
-  background-color: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
+  border-width: 1.5px;
 }
 
 /* Review registered celebration animations (smiling-fox pop, particle burst, stars, progress bar). */

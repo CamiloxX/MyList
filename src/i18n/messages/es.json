@@ -1288,5 +1288,9 @@
   "similar": {
     "title": "Si te gustó esto",
     "subtitle": "Recomendaciones y títulos parecidos basados en esta obra."
+  },
+  "carousel": {
+    "scrollPrev": "Desplazar a la izquierda",
+    "scrollNext": "Desplazar a la derecha"
   }
 }
