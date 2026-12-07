@@ -1213,8 +1213,6 @@
     "rtCriticsOnlyTooltip": "Rotten Tomatoes: {critics}% critics",
     "rtBothTooltip": "Rotten Tomatoes: {critics}% critics · {audience}% audience",
     "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audience",
-    "filmaffinityTooltip": "FilmAffinity: {score} / 10",
-    "filmaffinityLinkTooltip": "FilmAffinity: view rating and Spanish reviews",
     "metacriticTooltip": "Metacritic: {score} / 100"
   }
 }

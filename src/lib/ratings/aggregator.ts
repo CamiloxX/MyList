@@ -4,11 +4,9 @@ import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { getImdbId } from "@/lib/tmdb/discover";
 import {
-  FA_ID_RE,
   hasAnyExternalRating,
   IMDB_ID_RE,
   type ParsedWikidataMetadata,
-  parseFilmaffinityHtml,
   parseMetacriticHtml,
   parseRottenTomatoesHtml,
   parseTenScaleScore,
@@ -68,12 +66,10 @@ async function resolveWikidataMetadata(
     imdbId: preResolvedImdbId,
     rtId: null,
     mcId: null,
-    faId: null,
     scores: {
       imdb: null,
       rottenTomatoes: null,
       metacritic: null,
-      filmaffinity: null,
     },
   };
 
@@ -103,12 +99,11 @@ async function resolveWikidataMetadata(
   if (clauses.length === 0) return empty;
 
   const sparql = `
-SELECT ?imdb ?rt ?mc ?fa ?score ?by WHERE {
+SELECT ?imdb ?rt ?mc ?score ?by WHERE {
   ${clauses.join("\n  UNION\n  ")}
   OPTIONAL { ?item wdt:P345 ?imdb . }
   OPTIONAL { ?item wdt:P1258 ?rt . }
   OPTIONAL { ?item wdt:P1712 ?mc . }
-  OPTIONAL { ?item wdt:P480 ?fa . }
   OPTIONAL {
     ?item p:P444 ?stmt .
     ?stmt ps:P444 ?score .
@@ -155,9 +150,9 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
 
 /**
  * Aggregates live ratings for a single movie, series, or anime from IMDb,
- * Rotten Tomatoes (critics + audience), FilmAffinity, and Metacritic using
- * TMDB external IDs, Wikidata SPARQL links, Cinemeta, OMDb (when configured),
- * and public Schema.org metadata — never requiring extra user API keys.
+ * Rotten Tomatoes (critics + audience), and Metacritic using TMDB external
+ * IDs, Wikidata SPARQL links, Cinemeta, OMDb (when configured), and public
+ * Schema.org metadata — never requiring extra user API keys.
  */
 export async function getAggregatedRatings(
   source: string,
@@ -179,24 +174,18 @@ export async function getAggregatedRatings(
 
   const rtUrl = wiki.rtId ? `https://www.rottentomatoes.com/${wiki.rtId}` : null;
   const mcUrl = wiki.mcId ? `https://www.metacritic.com/${wiki.mcId}/` : null;
-  const faUrl =
-    wiki.faId && FA_ID_RE.test(wiki.faId)
-      ? `https://www.filmaffinity.com/es/film${wiki.faId}.html`
-      : null;
   const imdbUrl =
     imdbId && IMDB_ID_RE.test(imdbId) ? `https://www.imdb.com/title/${imdbId}/` : null;
 
-  const [omdb, cinemetaImdb, rtHtml, mcHtml, faHtml] = await Promise.all([
+  const [omdb, cinemetaImdb, rtHtml, mcHtml] = await Promise.all([
     imdbId ? getOmdbRatings(imdbId).catch(() => null) : Promise.resolve(null),
     imdbId ? fetchCinemetaImdbRating(imdbId, kind) : Promise.resolve(null),
     rtUrl ? fetchTextSafe(rtUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
     mcUrl ? fetchTextSafe(mcUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
-    faUrl ? fetchTextSafe(faUrl, PUBLIC_WEB_HEADERS) : Promise.resolve(null),
   ]);
 
   const rtParsed = rtHtml ? parseRottenTomatoesHtml(rtHtml) : { critics: null, audience: null };
   const mcParsed = mcHtml ? parseMetacriticHtml(mcHtml) : null;
-  const faParsed = faHtml ? parseFilmaffinityHtml(faHtml) : null;
 
   const ratings: OmdbRatings = {
     imdb: cinemetaImdb ?? omdb?.imdb ?? wiki.scores.imdb ?? null,
@@ -204,8 +193,6 @@ export async function getAggregatedRatings(
     rottenTomatoes: rtParsed.critics ?? omdb?.rottenTomatoes ?? wiki.scores.rottenTomatoes ?? null,
     rottenTomatoesAudience: rtParsed.audience ?? null,
     rottenTomatoesUrl: rtUrl,
-    filmaffinity: faParsed ?? wiki.scores.filmaffinity ?? null,
-    filmaffinityUrl: faUrl,
     metacritic: mcParsed ?? omdb?.metacritic ?? wiki.scores.metacritic ?? null,
     metacriticUrl: mcUrl,
   };

@@ -3,7 +3,6 @@ import type { OmdbRatings } from "@/lib/omdb/schemas";
 export const IMDB_ID_RE = /^tt\d{5,12}$/;
 export const RT_ID_RE = /^(m|tv)\/[a-z0-9_-]+$/i;
 export const MC_ID_RE = /^(movie|tv)\/[a-z0-9-]+$/i;
-export const FA_ID_RE = /^\d{3,9}$/;
 
 export type WikidataBinding = Record<string, { value?: string } | undefined>;
 
@@ -11,14 +10,12 @@ export type WikidataScoreMap = {
   imdb: string | null;
   rottenTomatoes: string | null;
   metacritic: string | null;
-  filmaffinity: string | null;
 };
 
 export type ParsedWikidataMetadata = {
   imdbId: string | null;
   rtId: string | null;
   mcId: string | null;
-  faId: string | null;
   scores: WikidataScoreMap;
 };
 
@@ -26,7 +23,6 @@ const WIKIDATA_SOURCE_QIDS = {
   imdb: "Q37312",
   rottenTomatoes: "Q105584",
   metacritic: "Q150248",
-  filmaffinity: "Q2638147",
 } as const;
 
 export function parseTenScaleScore(raw: string | null | undefined): string | null {
@@ -55,8 +51,8 @@ function entitySuffix(uri: string | undefined): string | null {
 
 /**
  * Normalizes Wikidata SPARQL bindings into external platform identifiers
- * (IMDb, Rotten Tomatoes, Metacritic, FilmAffinity) and any fallback P444
- * review scores attached by recognized aggregator entities.
+ * (IMDb, Rotten Tomatoes, Metacritic) and any fallback P444 review scores
+ * attached by recognized aggregator entities.
  */
 export function parseWikidataBindings(
   bindings: ReadonlyArray<WikidataBinding>,
@@ -64,13 +60,11 @@ export function parseWikidataBindings(
   let imdbId: string | null = null;
   let rtId: string | null = null;
   let mcId: string | null = null;
-  let faId: string | null = null;
 
   const scores: WikidataScoreMap = {
     imdb: null,
     rottenTomatoes: null,
     metacritic: null,
-    filmaffinity: null,
   };
 
   for (const row of bindings) {
@@ -89,11 +83,6 @@ export function parseWikidataBindings(
       mcId = rawMc;
     }
 
-    const rawFa = row.fa?.value?.trim();
-    if (!faId && rawFa && FA_ID_RE.test(rawFa)) {
-      faId = rawFa;
-    }
-
     const scoreRaw = row.score?.value;
     const byQid = entitySuffix(row.by?.value);
     if (!scoreRaw || !byQid) continue;
@@ -104,12 +93,10 @@ export function parseWikidataBindings(
       scores.rottenTomatoes = parseHundredScaleScore(scoreRaw);
     } else if (byQid === WIKIDATA_SOURCE_QIDS.metacritic && !scores.metacritic) {
       scores.metacritic = parseHundredScaleScore(scoreRaw);
-    } else if (byQid === WIKIDATA_SOURCE_QIDS.filmaffinity && !scores.filmaffinity) {
-      scores.filmaffinity = parseTenScaleScore(scoreRaw);
     }
   }
 
-  return { imdbId, rtId, mcId, faId, scores };
+  return { imdbId, rtId, mcId, scores };
 }
 
 /**
@@ -165,24 +152,12 @@ export function parseMetacriticHtml(html: string): string | null {
   return null;
 }
 
-/**
- * Extracts FilmAffinity's 1–10 community rating from `id="movie-rat-avg"` on a
- * public FilmAffinity Spanish film/series page.
- */
-export function parseFilmaffinityHtml(html: string): string | null {
-  const forward =
-    /id=["']movie-rat-avg["'][^>]*?content=["'](\d+(?:[.,]\d+)?)["']/i.exec(html) ??
-    /content=["'](\d+(?:[.,]\d+)?)["'][^>]*?id=["']movie-rat-avg["']/i.exec(html);
-  return parseTenScaleScore(forward?.[1]);
-}
-
 export function hasAnyExternalRating(ratings: OmdbRatings | null | undefined): boolean {
   if (!ratings) return false;
   return [
     ratings.imdb,
     ratings.rottenTomatoes,
     ratings.rottenTomatoesAudience,
-    ratings.filmaffinity,
     ratings.metacritic,
   ].some((val) => {
     if (!val) return false;

@@ -1,13 +1,6 @@
-import { ArrowUpRightIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
-import {
-  FilmaffinityTile,
-  ImdbWordmark,
-  MetacriticTile,
-  PopcornIcon,
-  TomatoIcon,
-} from "./score-icons";
+import { ImdbWordmark, MetacriticTile, PopcornIcon, TomatoIcon } from "./score-icons";
 
 type Props = {
   ratings: OmdbRatings;
@@ -53,10 +46,9 @@ function RatingPill({
 
 /**
  * Multi-source row of review scores ordered by recognizer familiarity:
- *   - IMDb (yellow wordmark + score / 10)
- *   - Rotten Tomatoes (tomato % critics + optional popcorn % audience)
- *   - FilmAffinity (royal-blue star + FA badge + score / 10)
- *   - Metacritic (semaphore tile + score / 100)
+ *   - IMDb (official gold 2016 wordmark + score / 10)
+ *   - Rotten Tomatoes (Tomatometer % + optional Popcornmeter % audience)
+ *   - Metacritic (official black/gold roundel + Metascore / 100)
  *
  * Uses compact inline tokens on search/discover cards and elevated clickable
  * pills on detail pages. Missing sources are omitted silently.
@@ -67,20 +59,16 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
   const imdb = Number.parseFloat(ratings.imdb ?? "");
   const rt = Number.parseFloat(ratings.rottenTomatoes ?? "");
   const rtAud = Number.parseFloat(ratings.rottenTomatoesAudience ?? "");
-  const fa = Number.parseFloat(ratings.filmaffinity ?? "");
   const meta = Number.parseFloat(ratings.metacritic ?? "");
 
   const hasImdb = Number.isFinite(imdb);
   const hasRt = Number.isFinite(rt);
   const hasRtAud = Number.isFinite(rtAud);
-  const hasFa = Number.isFinite(fa);
   const hasMeta = Number.isFinite(meta);
 
+  if (!hasImdb && !hasRt && !hasRtAud && !hasMeta) return null;
+
   const isDetail = variant === "detail";
-  const hasFaLink = isDetail && Boolean(ratings.filmaffinityUrl);
-
-  if (!hasImdb && !hasRt && !hasRtAud && !hasFa && !hasFaLink && !hasMeta) return null;
-
   const rtTitle =
     hasRt && hasRtAud
       ? t("rtBothTooltip", { critics: Math.round(rt), audience: Math.round(rtAud) })
@@ -127,23 +115,6 @@ export function RatingsBadge({ ratings, variant = "compact" }: Props) {
               <span>{Math.round(rtAud)}%</span>
             </>
           ) : null}
-        </RatingPill>
-      ) : null}
-
-      {hasFa ? (
-        <RatingPill
-          href={ratings.filmaffinityUrl}
-          title={t("filmaffinityTooltip", { score: fa.toFixed(1) })}
-          detail={isDetail}
-        >
-          <FilmaffinityTile className={isDetail ? "h-[18px] w-auto" : "h-3.5 w-auto"} />
-          <span>{fa.toFixed(1)}</span>
-          {isDetail ? <span className="text-xs font-normal text-muted-foreground">/10</span> : null}
-        </RatingPill>
-      ) : hasFaLink ? (
-        <RatingPill href={ratings.filmaffinityUrl} title={t("filmaffinityLinkTooltip")} detail>
-          <FilmaffinityTile className="h-[18px] w-auto" />
-          <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
         </RatingPill>
       ) : null}
 

@@ -44,10 +44,6 @@ export type OmdbRatings = {
   rottenTomatoesAudience?: string | null;
   /** Canonical Rotten Tomatoes URL when known. */
   rottenTomatoesUrl?: string | null;
-  /** FilmAffinity rating, e.g. "8.8" (out of 10). */
-  filmaffinity?: string | null;
-  /** Canonical FilmAffinity Spanish URL when known. */
-  filmaffinityUrl?: string | null;
   /** Metacritic Metascore, e.g. "87" (out of 100). */
   metacritic: string | null;
   /** Canonical Metacritic URL when known. */

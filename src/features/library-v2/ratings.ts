@@ -6,9 +6,9 @@ import { getAggregatedRatings } from "@/lib/ratings/aggregator";
 import { getImdbId } from "@/lib/tmdb/discover";
 
 /**
- * Aggregates IMDb, Rotten Tomatoes (critics + audience), FilmAffinity, and
- * Metacritic ratings for a single movie, series, or anime title. Returns null
- * when no external score is available — callers then fall back to the source star.
+ * Aggregates IMDb, Rotten Tomatoes (critics + audience), and Metacritic
+ * ratings for a single movie, series, or anime title. Returns null when no
+ * external score is available — callers then fall back to the source star.
  */
 export async function fetchTitleRatings(
   source: string,
