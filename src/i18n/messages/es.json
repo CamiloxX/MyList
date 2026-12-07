@@ -9,6 +9,7 @@
     "search": "Buscar",
     "discover": "Descubrir",
     "month": "Mes",
+    "schedule": "Agenda",
     "year": "Año",
     "stats": "Stats",
     "lists": "Listas",
@@ -487,6 +488,7 @@
     }
   },
   "month": {
+    "viewSchedule": "Agenda de estrenos →",
     "stats": "{entries, plural, =1 {1 visualización} other {# visualizaciones}} · {hours} horas estimadas",
     "empty": "No tienes visualizaciones registradas este mes.",
     "invalid": "Mes inválido.",
@@ -1214,5 +1216,55 @@
     "rtBothTooltip": "Rotten Tomatoes: {critics}% crítica · {audience}% audiencia",
     "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audiencia",
     "metacriticTooltip": "Metacritic: {score} / 100"
+  },
+  "credits": {
+    "castTitle": "Reparto principal",
+    "directedBy": "Dirección",
+    "createdBy": "Creación / Dirección",
+    "studioLabel": "Estudio / Cadena",
+    "entityKinds": {
+      "person": "Persona",
+      "company": "Productora",
+      "network": "Cadena",
+      "studio": "Estudio"
+    },
+    "progressTitle": "Tu progreso",
+    "watchedOfTotal": "Has visto {watched} de {total} títulos",
+    "inLibraryCount": "{count, plural, =1 {1 en tu biblioteca} other {# en tu biblioteca}}",
+    "filters": {
+      "all": "Todos",
+      "watched": "Vistos",
+      "inLibrary": "En mi biblioteca",
+      "unseen": "Por descubrir"
+    },
+    "emptyFilter": "No hay títulos en esta categoría.",
+    "filmographyTitle": "Filmografía y obras",
+    "backToLibrary": "Volver a mi biblioteca"
+  },
+  "schedule": {
+    "title": "Agenda de estrenos",
+    "subtitle": "Próximos episodios de tus series y animes, además de estrenos de esta semana.",
+    "viewMonthHistory": "Historial mensual",
+    "allWeek": "Toda la semana",
+    "today": "Hoy",
+    "tomorrow": "Mañana",
+    "kinds": {
+      "all": "Todo",
+      "tv": "Series",
+      "anime": "Anime",
+      "movie": "Películas"
+    },
+    "myScheduleTitle": "Tu agenda esta semana",
+    "myScheduleSubtitle": "Basada en tus títulos en estado Viendo y Pendiente.",
+    "myScheduleEmpty": "No tienes episodios ni estrenos programados para estos días en tu lista activa.",
+    "exploreCta": "Explorar títulos",
+    "upcomingLaterTitle": "Más adelante",
+    "discoverTitle": "En emisión esta semana",
+    "discoverSubtitle": "Episodios populares de series y anime que salen estos 7 días.",
+    "discoverEmpty": "No hay emisiones para mostrar con este filtro.",
+    "tvEpisodeCode": "T{season} · E{episode}",
+    "animeEpisodeCode": "Ep {episode}",
+    "moviePremiere": "Estreno",
+    "tbaTime": "Durante el día"
   }
 }

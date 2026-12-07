@@ -9,6 +9,7 @@
     "search": "Search",
     "discover": "Discover",
     "month": "Month",
+    "schedule": "Schedule",
     "year": "Year",
     "stats": "Stats",
     "lists": "Lists",
@@ -487,6 +488,7 @@
     }
   },
   "month": {
+    "viewSchedule": "Release schedule →",
     "stats": "{entries, plural, =1 {1 view} other {# views}} · {hours} estimated hours",
     "empty": "You have no views logged this month.",
     "invalid": "Invalid month.",
@@ -1214,5 +1216,55 @@
     "rtBothTooltip": "Rotten Tomatoes: {critics}% critics · {audience}% audience",
     "rtAudienceOnlyTooltip": "Rotten Tomatoes: {audience}% audience",
     "metacriticTooltip": "Metacritic: {score} / 100"
+  },
+  "credits": {
+    "castTitle": "Main cast",
+    "directedBy": "Directed by",
+    "createdBy": "Created / Directed by",
+    "studioLabel": "Studio / Network",
+    "entityKinds": {
+      "person": "Person",
+      "company": "Production",
+      "network": "Network",
+      "studio": "Studio"
+    },
+    "progressTitle": "Your progress",
+    "watchedOfTotal": "You've watched {watched} of {total} titles",
+    "inLibraryCount": "{count, plural, =1 {1 in your library} other {# in your library}}",
+    "filters": {
+      "all": "All",
+      "watched": "Watched",
+      "inLibrary": "In library",
+      "unseen": "Discover"
+    },
+    "emptyFilter": "No titles match this filter.",
+    "filmographyTitle": "Filmography & works",
+    "backToLibrary": "Back to library"
+  },
+  "schedule": {
+    "title": "Release schedule",
+    "subtitle": "Upcoming episodes from your series & anime, plus what airs this week.",
+    "viewMonthHistory": "Monthly history",
+    "allWeek": "Full week",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "kinds": {
+      "all": "All",
+      "tv": "Series",
+      "anime": "Anime",
+      "movie": "Movies"
+    },
+    "myScheduleTitle": "Your schedule this week",
+    "myScheduleSubtitle": "Based on your Watching and Watchlist titles.",
+    "myScheduleEmpty": "No upcoming episodes or premieres scheduled for this window in your active list.",
+    "exploreCta": "Explore titles",
+    "upcomingLaterTitle": "Coming later",
+    "discoverTitle": "Airing this week",
+    "discoverSubtitle": "Popular series and anime episodes airing over the next 7 days.",
+    "discoverEmpty": "No releases match this filter.",
+    "tvEpisodeCode": "S{season} · E{episode}",
+    "animeEpisodeCode": "Ep {episode}",
+    "moviePremiere": "Premiere",
+    "tbaTime": "During the day"
   }
 }

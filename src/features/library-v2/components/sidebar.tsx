@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  CalendarClock,
   CalendarDays,
   Compass,
   Library,
@@ -53,6 +54,7 @@ export function Sidebar({
     { href: "/discover", label: t("nav.discover"), icon: Compass },
     { href: "/search", label: t("nav.search"), icon: Search },
     { href: "/month", label: t("nav.month"), icon: CalendarDays },
+    { href: "/schedule", label: t("nav.schedule"), icon: CalendarClock },
     { href: "/stats", label: t("nav.stats"), icon: BarChart3 },
     { href: "/watch-order", label: t("nav.watchOrder"), icon: ListOrdered },
   ];

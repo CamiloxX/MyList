@@ -12,6 +12,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { TitleCreditsSection } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
@@ -301,6 +302,10 @@ export async function DesktopSeriesDetail({
               {synopsis ?? t("libraryV2.detail.noSynopsis")}
             </p>
           </section>
+
+          <Suspense fallback={null}>
+            <TitleCreditsSection source={item.source} kind={item.kind} sourceId={item.source_id} />
+          </Suspense>
 
           {item.kind === "tv" && item.source === "tmdb" ? (
             <section className="flex flex-col gap-3">

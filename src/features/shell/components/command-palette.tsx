@@ -2,6 +2,7 @@
 
 import {
   BarChart3Icon,
+  CalendarClockIcon,
   CalendarIcon,
   CalendarRangeIcon,
   CompassIcon,
@@ -29,6 +30,7 @@ const DESTINATIONS: readonly Destination[] = [
   { href: "/search", labelKey: "search", Icon: SearchIcon },
   { href: "/discover", labelKey: "discover", Icon: CompassIcon },
   { href: "/month", labelKey: "month", Icon: CalendarIcon },
+  { href: "/schedule", labelKey: "schedule", Icon: CalendarClockIcon },
   { href: "/year", labelKey: "year", Icon: CalendarRangeIcon },
   { href: "/stats", labelKey: "stats", Icon: BarChart3Icon },
   { href: "/badges", labelKey: "badges", Icon: TrophyIcon },

@@ -2,6 +2,7 @@
 
 import {
   BarChart3Icon,
+  CalendarClockIcon,
   CalendarIcon,
   CompassIcon,
   LibraryIcon,
@@ -34,6 +35,7 @@ const PRIMARY = [
 ] as const;
 
 const SECONDARY = [
+  { href: "/schedule" as const, labelKey: "schedule", Icon: CalendarClockIcon },
   { href: "/lists" as const, labelKey: "lists", Icon: ListIcon },
   { href: "/stats" as const, labelKey: "stats", Icon: BarChart3Icon },
   { href: "/badges" as const, labelKey: "badges", Icon: TrophyIcon },

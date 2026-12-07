@@ -47,13 +47,18 @@ export default async function MonthPage({ params, searchParams }: MonthPageProps
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {formatYearMonth(yearMonth, locale)}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {t("month.stats", { entries: summary.totalEntries, hours: summary.totalHours })}
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {formatYearMonth(yearMonth, locale)}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {t("month.stats", { entries: summary.totalEntries, hours: summary.totalHours })}
+          </div>
         </div>
+        <Link href="/schedule" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+          {t("month.viewSchedule")}
+        </Link>
       </header>
 
       <nav className="flex items-center justify-between gap-2">

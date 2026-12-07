@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CalendarClockIcon,
   ChevronDownIcon,
   ListIcon,
   ListOrderedIcon,
@@ -18,6 +19,7 @@ import { Link } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
+  { href: "/schedule", labelKey: "schedule", Icon: CalendarClockIcon },
   { href: "/watch-order", labelKey: "watchOrder", Icon: ListOrderedIcon },
   { href: "/lists", labelKey: "lists", Icon: ListIcon },
   { href: "/badges", labelKey: "badges", Icon: TrophyIcon },

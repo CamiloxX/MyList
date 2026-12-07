@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { Badge } from "@/components/ui/badge";
+import { TitleCreditsSection } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
@@ -291,6 +292,14 @@ export async function DesktopTitlePreview({
               {preview.synopsis ?? t("libraryV2.detail.noSynopsis")}
             </p>
           </section>
+
+          <Suspense fallback={null}>
+            <TitleCreditsSection
+              source={preview.source}
+              kind={preview.kind}
+              sourceId={preview.sourceId}
+            />
+          </Suspense>
 
           {preview.seasons.length > 0 ? (
             <section className="flex flex-col gap-3">
