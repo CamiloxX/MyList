@@ -136,7 +136,7 @@ export function SeasonEpisodeAccordion({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
           {!readOnly && mediaItemId ? (
             <button
               type="button"
