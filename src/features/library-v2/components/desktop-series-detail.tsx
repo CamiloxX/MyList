@@ -16,6 +16,7 @@ import { TitleCreditsSection, TitleCreditsSkeleton } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
+import { AnimeEpisodesSection } from "@/features/library/components/anime-episodes-section";
 import { NextEpisodeCard } from "@/features/library/components/next-episode-card";
 import { NotifyEpisodesToggle } from "@/features/library/components/notify-episodes-toggle";
 import { RemoveButton } from "@/features/library/components/remove-button";
@@ -26,6 +27,7 @@ import { WatchEntryList } from "@/features/library/components/watch-entry-list";
 import { WatchEntryTrigger } from "@/features/library/components/watch-entry-trigger";
 import type { MediaStatus } from "@/features/library/status";
 import { AddToListButton } from "@/features/lists/components/add-to-list-button";
+import { SimilarTitlesSection, SimilarTitlesSkeleton } from "@/features/similar";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
 import { Link } from "@/i18n/navigation";
 import { hasAnyExternalRating } from "@/lib/ratings/parsers";
@@ -311,8 +313,23 @@ export async function DesktopSeriesDetail({
 
           {item.kind === "tv" && item.source === "tmdb" ? (
             <section className="flex flex-col gap-3">
-              <SeasonsList mediaItemId={item.id} tmdbId={item.source_id} />
+              <SeasonsList
+                mediaItemId={item.id}
+                tmdbId={item.source_id}
+                rawMetadata={item.raw_metadata}
+              />
             </section>
+          ) : null}
+
+          {item.kind === "anime" ? (
+            <Suspense fallback={null}>
+              <AnimeEpisodesSection
+                mediaItemId={item.id}
+                sourceId={item.source_id}
+                initialWatched={watchedEpisodes}
+                storedTotal={item.episode_count}
+              />
+            </Suspense>
           ) : null}
 
           <section className="flex flex-col gap-3">
@@ -332,11 +349,15 @@ export async function DesktopSeriesDetail({
           <Suspense fallback={null}>
             <WatchOrderSection source={item.source} kind={item.kind} sourceId={item.source_id} />
           </Suspense>
+
+          <Suspense fallback={<SimilarTitlesSkeleton />}>
+            <SimilarTitlesSection source={item.source} kind={item.kind} sourceId={item.source_id} />
+          </Suspense>
         </div>
 
         {/* Right: progress, details, providers */}
         <aside className="flex flex-col gap-5">
-          {item.kind === "anime" && progressPct != null ? (
+          {isSeries && progressPct != null ? (
             <div className="rounded-2xl border bg-card p-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">

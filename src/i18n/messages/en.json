@@ -349,6 +349,21 @@
       "episodesWatchedLabel": "Episodes watched",
       "invalid": "Invalid number"
     },
+    "episodeGuide": {
+      "panelTitle": "Episode guide",
+      "viewEpisodes": "View episodes",
+      "hideEpisodes": "Hide episodes",
+      "loadingEpisodes": "Loading episodes...",
+      "noEpisodesFound": "No episode details available yet.",
+      "episodeFallbackTitle": "Episode {number}",
+      "minutesShort": "{minutes} min",
+      "revealSynopsis": "Show synopsis",
+      "hideSynopsis": "Hide synopsis",
+      "markUpToHere": "Watched up to here",
+      "watched": "Watched",
+      "watchOnSite": "Watch episode",
+      "seasonProgress": "{watched} / {total} watched"
+    },
     "addToLibrary": {
       "add": "Add",
       "adding": "Adding...",
@@ -1266,5 +1281,9 @@
     "animeEpisodeCode": "Ep {episode}",
     "moviePremiere": "Premiere",
     "tbaTime": "During the day"
+  },
+  "similar": {
+    "title": "If you liked this",
+    "subtitle": "Similar titles and recommendations you might enjoy."
   }
 }

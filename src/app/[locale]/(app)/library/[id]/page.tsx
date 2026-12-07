@@ -12,6 +12,7 @@ import { AnimeProvidersRow } from "@/features/discover/components/anime-provider
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
 import { getMediaWatchUrl } from "@/features/library/actions";
+import { AnimeEpisodesSection } from "@/features/library/components/anime-episodes-section";
 import { NextEpisodeCard } from "@/features/library/components/next-episode-card";
 import { NotifyEpisodesToggle } from "@/features/library/components/notify-episodes-toggle";
 import { RemoveButton } from "@/features/library/components/remove-button";
@@ -28,6 +29,7 @@ import { type AnimeStreamingItem, resolveAnimeStreaming } from "@/features/libra
 import { fetchTitleRatings } from "@/features/library-v2/ratings";
 import { AddToListButton } from "@/features/lists/components/add-to-list-button";
 import { getListsForItem } from "@/features/lists/queries";
+import { SimilarTitlesSection, SimilarTitlesSkeleton } from "@/features/similar";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
 import { Link } from "@/i18n/navigation";
 import type { AiringStatus } from "@/lib/airing-status";
@@ -266,7 +268,22 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
       </Suspense>
 
       {item.kind === "tv" && item.source === "tmdb" ? (
-        <SeasonsList mediaItemId={item.id} tmdbId={item.source_id} />
+        <SeasonsList
+          mediaItemId={item.id}
+          tmdbId={item.source_id}
+          rawMetadata={item.raw_metadata}
+        />
+      ) : null}
+
+      {item.kind === "anime" ? (
+        <Suspense fallback={null}>
+          <AnimeEpisodesSection
+            mediaItemId={item.id}
+            sourceId={item.source_id}
+            initialWatched={item.episodes_watched ?? 0}
+            storedTotal={item.episode_count}
+          />
+        </Suspense>
       ) : null}
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -285,6 +302,10 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
 
       <Suspense fallback={null}>
         <WatchOrderSection source={item.source} kind={item.kind} sourceId={item.source_id} />
+      </Suspense>
+
+      <Suspense fallback={<SimilarTitlesSkeleton />}>
+        <SimilarTitlesSection source={item.source} kind={item.kind} sourceId={item.source_id} />
       </Suspense>
 
       <TitleComments source={item.source} sourceId={item.source_id} kind={item.kind} />

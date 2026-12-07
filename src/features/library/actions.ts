@@ -7,8 +7,18 @@ import type { BadgeDefinition } from "@/features/badges/types";
 import { getAnilistStreamingProviders } from "@/lib/anilist/streaming";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { createClient } from "@/lib/supabase/server";
-import { getTmdbTvAiringStatus } from "@/lib/tmdb/tv";
+import {
+  getTmdbSeasonEpisodes,
+  getTmdbTvAiringStatus,
+  getTmdbTvSeasons,
+  type SeasonEpisodeItem,
+} from "@/lib/tmdb/tv";
 import type { Database, Json } from "@/types/database";
+import {
+  computeTvTotalProgress,
+  readSeasonProgressMap,
+  writeSeasonProgressToMetadata,
+} from "./episode-progress";
 import {
   type AddToLibraryInput,
   addToLibrarySchema,
@@ -281,6 +291,178 @@ const seasonSchema = z.object({
   seasonNumber: z.number().int().min(0).max(1000),
 });
 
+const loadSeasonEpisodesSchema = z.object({
+  tvId: z.string().regex(/^\d+$/),
+  seasonNumber: z.number().int().min(0).max(1000),
+});
+
+const tvSeasonEpisodeProgressSchema = z.object({
+  mediaItemId: z.string().uuid(),
+  seasonNumber: z.number().int().min(1).max(1000),
+  watchedCount: z.number().int().min(0).max(5000),
+  seasonTotalEpisodes: z.number().int().min(0).max(5000),
+});
+
+/**
+ * Lazy-loads TMDB episode metadata for a single TV season on demand so
+ * initial detail-page SSR doesn't issue extra requests for every season.
+ */
+export async function loadSeasonEpisodesAction(input: {
+  tvId: string;
+  seasonNumber: number;
+}): Promise<LibraryActionResultWith<SeasonEpisodeItem[]>> {
+  const parsed = loadSeasonEpisodesSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos" };
+
+  try {
+    const episodes = await getTmdbSeasonEpisodes(parsed.data.tvId, parsed.data.seasonNumber);
+    return { ok: true, data: episodes };
+  } catch {
+    return { ok: false, error: "No pudimos cargar los episodios" };
+  }
+}
+
+/**
+ * Updates how many episodes the user has watched inside a single TMDB TV
+ * season ("Visto hasta aquí"), persists `raw_metadata.season_progress`, keeps
+ * `watch_entries.season_number` synced when a whole season finishes or is
+ * rolled back, and updates overall `episodes_watched` and `status`.
+ */
+export async function setTvSeasonEpisodeProgress(input: {
+  mediaItemId: string;
+  seasonNumber: number;
+  watchedCount: number;
+  seasonTotalEpisodes: number;
+}): Promise<
+  LibraryActionResultWith<{
+    seasonWatchedCount: number;
+    totalWatchedEpisodes: number;
+    status: MediaStatus;
+  }>
+> {
+  const parsed = tvSeasonEpisodeProgressSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos" };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Inicia sesión primero" };
+
+  const { data: item, error: readError } = await supabase
+    .from("media_items")
+    .select("id, source, source_id, kind, status, episode_count, raw_metadata")
+    .eq("id", parsed.data.mediaItemId)
+    .maybeSingle();
+
+  if (readError) return { ok: false, error: readError.message };
+  if (!item) return { ok: false, error: "No encontrado" };
+  if (item.source !== "tmdb" || item.kind !== "tv") {
+    return { ok: false, error: "Solo disponible para series TMDB" };
+  }
+
+  const [{ data: existingEntries }, seasons] = await Promise.all([
+    supabase
+      .from("watch_entries")
+      .select("season_number")
+      .eq("media_item_id", item.id)
+      .not("season_number", "is", null),
+    getTmdbTvSeasons(item.source_id),
+  ]);
+
+  const seasonFromTmdb = seasons?.find((s) => s.season_number === parsed.data.seasonNumber);
+  const seasonCap =
+    parsed.data.seasonTotalEpisodes > 0
+      ? parsed.data.seasonTotalEpisodes
+      : (seasonFromTmdb?.episode_count ?? 0);
+  const clamped =
+    seasonCap > 0 ? Math.min(parsed.data.watchedCount, seasonCap) : parsed.data.watchedCount;
+
+  const watchedSeasonNumbers = new Set<number>(
+    (existingEntries ?? []).map((r) => r.season_number).filter((n): n is number => n !== null),
+  );
+
+  const isSeasonComplete = seasonCap > 0 ? clamped >= seasonCap : clamped > 0;
+  if (isSeasonComplete) {
+    if (!watchedSeasonNumbers.has(parsed.data.seasonNumber)) {
+      const today = new Date().toISOString().slice(0, 10);
+      const { error: insertErr } = await supabase.from("watch_entries").insert({
+        user_id: user.id,
+        media_item_id: item.id,
+        watched_on: today,
+        season_number: parsed.data.seasonNumber,
+      });
+      if (insertErr) return { ok: false, error: insertErr.message };
+      watchedSeasonNumbers.add(parsed.data.seasonNumber);
+    }
+  } else if (watchedSeasonNumbers.has(parsed.data.seasonNumber)) {
+    const { error: deleteErr } = await supabase
+      .from("watch_entries")
+      .delete()
+      .eq("media_item_id", item.id)
+      .eq("season_number", parsed.data.seasonNumber);
+    if (deleteErr) return { ok: false, error: deleteErr.message };
+    watchedSeasonNumbers.delete(parsed.data.seasonNumber);
+  }
+
+  const seasonProgress = readSeasonProgressMap(item.raw_metadata);
+  if (clamped > 0) {
+    seasonProgress[String(parsed.data.seasonNumber)] = clamped;
+  } else {
+    delete seasonProgress[String(parsed.data.seasonNumber)];
+  }
+  const nextRawMeta = writeSeasonProgressToMetadata(item.raw_metadata, seasonProgress);
+
+  const { totalEpisodes, watchedEpisodes, allSeasonsComplete } = computeTvTotalProgress({
+    seasons:
+      seasons && seasons.length > 0
+        ? seasons
+        : [{ season_number: parsed.data.seasonNumber, episode_count: seasonCap }],
+    watchedSeasonNumbers,
+    seasonProgress,
+  });
+
+  const prevStatus = item.status as MediaStatus;
+  let nextStatus: MediaStatus = prevStatus;
+  if (prevStatus !== "dropped") {
+    if (watchedEpisodes === 0 && watchedSeasonNumbers.size === 0) nextStatus = "pending";
+    else if (allSeasonsComplete) nextStatus = "watched";
+    else nextStatus = "watching";
+  }
+
+  const updatePayload: Database["public"]["Tables"]["media_items"]["Update"] = {
+    raw_metadata: nextRawMeta as Json,
+    episodes_watched: watchedEpisodes,
+    status: nextStatus,
+  };
+  if (totalEpisodes > 0) {
+    updatePayload.episode_count = totalEpisodes;
+  }
+  if (nextStatus === "watched") {
+    updatePayload.notify_episodes = false;
+  }
+
+  const { error: updateError } = await supabase
+    .from("media_items")
+    .update(updatePayload)
+    .eq("id", item.id);
+  if (updateError) return { ok: false, error: updateError.message };
+
+  const newBadges = await evaluateAndPersist(supabase, user.id);
+  revalidatePath(`/library/${item.id}`);
+  revalidatePath("/library");
+  revalidatePath("/month");
+  return {
+    ok: true,
+    data: {
+      seasonWatchedCount: clamped,
+      totalWatchedEpisodes: watchedEpisodes,
+      status: nextStatus,
+    },
+    newBadges,
+  };
+}
+
 /**
  * Marks a season as watched by inserting a watch_entry tagged with
  * `season_number`. Idempotent: if the same (media, season) pair already has
@@ -335,9 +517,8 @@ export async function markSeasonWatched(input: {
 }
 
 /**
- * Removes ALL watch_entries for a given (media, season) pair. Used when the
- * user toggles a season off — collapses any duplicate entries created by
- * past mark-then-unmark cycles back to zero so the UI stays in sync.
+ * Removes ALL watch_entries for a given (media, season) pair and clears any
+ * partial per-episode progress stored for that season.
  */
 export async function unmarkSeasonWatched(input: {
   mediaItemId: string;
@@ -354,6 +535,38 @@ export async function unmarkSeasonWatched(input: {
     .eq("season_number", parsed.data.seasonNumber);
 
   if (error) return { ok: false, error: error.message };
+
+  const { data: item } = await supabase
+    .from("media_items")
+    .select("source_id, raw_metadata")
+    .eq("id", parsed.data.mediaItemId)
+    .maybeSingle();
+
+  if (item) {
+    const seasonProgress = readSeasonProgressMap(item.raw_metadata);
+    delete seasonProgress[String(parsed.data.seasonNumber)];
+    const nextRawMeta = writeSeasonProgressToMetadata(item.raw_metadata, seasonProgress);
+    const [{ data: remainingEntries }, seasons] = await Promise.all([
+      supabase
+        .from("watch_entries")
+        .select("season_number")
+        .eq("media_item_id", parsed.data.mediaItemId)
+        .not("season_number", "is", null),
+      getTmdbTvSeasons(item.source_id),
+    ]);
+    const watchedSet = new Set<number>(
+      (remainingEntries ?? []).map((r) => r.season_number).filter((n): n is number => n !== null),
+    );
+    const { watchedEpisodes } = computeTvTotalProgress({
+      seasons: seasons ?? [],
+      watchedSeasonNumbers: watchedSet,
+      seasonProgress,
+    });
+    await supabase
+      .from("media_items")
+      .update({ raw_metadata: nextRawMeta as Json, episodes_watched: watchedEpisodes })
+      .eq("id", parsed.data.mediaItemId);
+  }
 
   revalidatePath(`/library/${parsed.data.mediaItemId}`);
   revalidatePath("/library");

@@ -9,9 +9,12 @@ import { AnimeProvidersRow } from "@/features/discover/components/anime-provider
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
 import { AddToLibraryButton } from "@/features/library/components/add-to-library-button";
+import { AnimeEpisodesSection } from "@/features/library/components/anime-episodes-section";
 import { NextEpisodeCard } from "@/features/library/components/next-episode-card";
+import { SeasonEpisodeAccordion } from "@/features/library/components/season-episode-accordion";
 import { SeasonsCollapsible } from "@/features/library/components/seasons-collapsible";
 import { TrailerButton } from "@/features/library/components/trailer-button";
+import { SimilarTitlesSection, SimilarTitlesSkeleton } from "@/features/similar";
 import { TitleComments } from "@/features/title-comments/components/title-comments";
 import { redirect } from "@/i18n/navigation";
 import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
@@ -308,49 +311,44 @@ export async function DesktopTitlePreview({
                 defaultOpen={preview.seasons.length <= 5}
               >
                 <ul className="flex flex-col gap-2">
-                  {preview.seasons.map((season) => {
-                    const seasonPoster = normalizePosterSrc(tmdbImage(season.poster_path, "w154"));
-                    return (
-                      <li
-                        key={season.id}
-                        className="flex items-start gap-3 rounded-xl border bg-background p-3 shadow-sm"
-                      >
-                        <div className="relative aspect-[2/3] w-12 shrink-0 overflow-hidden rounded-md bg-muted">
-                          {seasonPoster ? (
-                            <Image
-                              src={seasonPoster}
-                              alt=""
-                              fill
-                              sizes="48px"
-                              unoptimized={!isNextImageOptimizable(seasonPoster)}
-                              className="object-cover"
-                            />
-                          ) : null}
-                        </div>
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="truncate text-sm font-medium">{season.name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {t("library.seasons.episodeCount", {
-                              count: season.episode_count ?? 0,
-                            })}
-                            {season.air_date ? ` · ${season.air_date.slice(0, 4)}` : ""}
-                          </span>
-                          {season.overview?.trim() ? (
-                            <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                              {season.overview.trim()}
-                            </p>
-                          ) : null}
-                        </div>
-                      </li>
-                    );
-                  })}
+                  {preview.seasons.map((season) => (
+                    <SeasonEpisodeAccordion
+                      key={season.id}
+                      tvId={preview.sourceId}
+                      seasonNumber={season.season_number}
+                      name={season.name}
+                      posterUrl={tmdbImage(season.poster_path, "w154")}
+                      airYear={season.air_date ? season.air_date.slice(0, 4) : null}
+                      episodeCount={season.episode_count ?? 0}
+                      initialWatchedCount={0}
+                      readOnly
+                    />
+                  ))}
                 </ul>
               </SeasonsCollapsible>
             </section>
           ) : null}
 
+          {preview.kind === "anime" ? (
+            <Suspense fallback={null}>
+              <AnimeEpisodesSection
+                sourceId={preview.sourceId}
+                storedTotal={preview.episodeCount}
+                readOnly
+              />
+            </Suspense>
+          ) : null}
+
           <Suspense fallback={null}>
             <WatchOrderSection
+              source={preview.source}
+              kind={preview.kind}
+              sourceId={preview.sourceId}
+            />
+          </Suspense>
+
+          <Suspense fallback={<SimilarTitlesSkeleton />}>
+            <SimilarTitlesSection
               source={preview.source}
               kind={preview.kind}
               sourceId={preview.sourceId}

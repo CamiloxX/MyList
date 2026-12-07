@@ -4,6 +4,7 @@ import { cache } from "react";
 import { z } from "zod";
 import type { AiringStatus } from "@/lib/airing-status";
 import { tmdbFetch } from "./client";
+import { tmdbImage } from "./images";
 
 const fetchTmdbTvDaily = cache((id: string) =>
   tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 }),
@@ -170,5 +171,77 @@ export async function getTmdbTvNextEpisode(id: string): Promise<TmdbEpisode | nu
   } catch (error) {
     console.warn("[tmdb-tv-next-episode] failed:", error);
     return null;
+  }
+}
+
+export type SeasonEpisodeItem = {
+  episodeNumber: number;
+  title: string;
+  overview: string | null;
+  airDate: string | null;
+  runtimeMinutes: number | null;
+  thumbnailUrl: string | null;
+  score: string | null;
+  watchUrl?: string | null;
+  site?: string | null;
+};
+
+const tmdbSeasonEpisodeSchema = z.object({
+  id: z.number(),
+  episode_number: z.number(),
+  season_number: z.number(),
+  name: z.string(),
+  overview: z.string().nullable().optional(),
+  air_date: z.string().nullable().optional(),
+  runtime: z.number().nullable().optional(),
+  still_path: z.string().nullable().optional(),
+  vote_average: z.number().nullable().optional(),
+});
+
+const tmdbSeasonDetailResponseSchema = z.object({
+  id: z.number(),
+  season_number: z.number(),
+  episodes: z.array(tmdbSeasonEpisodeSchema).default([]),
+});
+
+const fetchTmdbSeasonDetail = cache((cacheKey: string) => {
+  const [tvId, season] = cacheKey.split(":");
+  return tmdbFetch<unknown>(`/tv/${tvId}/season/${season}`, { revalidate: 86400 });
+});
+
+/**
+ * Fetches ordered episode guide metadata (stills, air dates, runtimes, scores,
+ * and overviews) for one TMDB TV season. Cached 24h and deduplicated per render.
+ */
+export async function getTmdbSeasonEpisodes(
+  tvId: string,
+  seasonNumber: number,
+): Promise<SeasonEpisodeItem[]> {
+  if (!/^\d+$/.test(tvId) || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
+    return [];
+  }
+
+  try {
+    const raw = await fetchTmdbSeasonDetail(`${tvId}:${seasonNumber}`);
+    const parsed = tmdbSeasonDetailResponseSchema.safeParse(raw);
+    if (!parsed.success) return [];
+
+    return [...parsed.data.episodes]
+      .sort((a, b) => a.episode_number - b.episode_number)
+      .map((ep) => ({
+        episodeNumber: ep.episode_number,
+        title: ep.name.trim(),
+        overview: ep.overview?.trim() || null,
+        airDate: ep.air_date?.trim() || null,
+        runtimeMinutes: ep.runtime && ep.runtime > 0 ? ep.runtime : null,
+        thumbnailUrl: tmdbImage(ep.still_path, "w300"),
+        score:
+          typeof ep.vote_average === "number" && ep.vote_average > 0
+            ? ep.vote_average.toFixed(1)
+            : null,
+      }));
+  } catch (error) {
+    console.warn("[tmdb-season-episodes] failed:", error);
+    return [];
   }
 }

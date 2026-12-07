@@ -349,6 +349,21 @@
       "episodesWatchedLabel": "Episodios vistos",
       "invalid": "Número inválido"
     },
+    "episodeGuide": {
+      "panelTitle": "Guía de episodios",
+      "viewEpisodes": "Ver episodios",
+      "hideEpisodes": "Ocultar episodios",
+      "loadingEpisodes": "Cargando episodios...",
+      "noEpisodesFound": "No hay detalles de episodios disponibles todavía.",
+      "episodeFallbackTitle": "Episodio {number}",
+      "minutesShort": "{minutes} min",
+      "revealSynopsis": "Mostrar sinopsis",
+      "hideSynopsis": "Ocultar sinopsis",
+      "markUpToHere": "Visto hasta aquí",
+      "watched": "Visto",
+      "watchOnSite": "Ver episodio",
+      "seasonProgress": "{watched} / {total} vistos"
+    },
     "addToLibrary": {
       "add": "Agregar",
       "adding": "Agregando...",
@@ -1266,5 +1281,9 @@
     "animeEpisodeCode": "Ep {episode}",
     "moviePremiere": "Estreno",
     "tbaTime": "Durante el día"
+  },
+  "similar": {
+    "title": "Si te gustó esto",
+    "subtitle": "Recomendaciones y títulos parecidos basados en esta obra."
   }
 }
