@@ -13,7 +13,7 @@
 2. **Componentes de marca (`src/components/brand/brand-mark.tsx`)**:
    - Añadido `<BrandLogo />` para renderizar `logo-mylist-full.png`.
    - `<Wordmark />` actualizado con `"my"` en crema `#FEF7E4` (o `text-foreground`) y `"list"` en coral `#FD5765`.
-   - Aplicado `<BrandLogo />` en la barra lateral de escritorio (`sidebar.tsx`), el panel de marca de autenticación (`auth-brand-panel.tsx`) y las cabeceras móviles de `/login` y `/register`; `<BrandMark />` integrado también dentro de la tarjeta protagonista de `LoadingScreen`.
+   - Aplicado `<BrandLogo />` en la barra lateral de escritorio (`sidebar.tsx`), en la cabecera móvil de la app (`(app)/layout.tsx` a `height={56}` con sombra suave, sustituyendo el ícono cuadrado de `32px`), en el panel de marca de autenticación (`auth-brand-panel.tsx`) y en las cabeceras móviles de `/login` y `/register` (`height={104}`); `<BrandMark />` integrado también dentro de la tarjeta protagonista de `LoadingScreen`.
 
 3. **Paleta de colores del nuevo logo en toda la app**:
    - Morado real (`#6A0DB6`), coral zorro (`#FD5765`), amarillo mantequilla (`#FDE395`), crema (`#FEF7E4` / `#FDFBF7`) y ciruela oscuro (`#350343` / `#14061B`).

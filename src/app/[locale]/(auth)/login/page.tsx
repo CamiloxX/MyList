@@ -20,7 +20,7 @@ export default async function LoginPage() {
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           {/* Mobile-only brand block (desktop branding lives in the left panel) */}
           <div className="mb-9 flex flex-col items-start gap-4 md:hidden">
-            <BrandLogo height={84} />
+            <BrandLogo height={104} className="drop-shadow-[0_4px_12px_rgba(36,6,48,0.14)]" />
             <h1
               className="font-display font-extrabold leading-[1.05] text-[#240630]"
               style={{ fontSize: 38, letterSpacing: "-0.04em" }}

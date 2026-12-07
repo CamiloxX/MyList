@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { getTranslations } from "next-intl/server";
-import { BrandMark, Wordmark } from "@/components/brand/brand-mark";
+import { BrandLogo } from "@/components/brand/brand-mark";
 import { InstallPwaButton } from "@/components/install-pwa-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
@@ -99,14 +99,13 @@ export default async function AppLayout({
       <ReviewCelebrationProvider>
         <div className="min-h-screen flex flex-col">
           <header className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
-            <div className="mx-auto flex w-full max-w-5xl items-center gap-4 px-4 py-3">
+            <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-1.5">
               <Link
                 href="/library"
-                className="flex shrink-0 items-center gap-2"
+                className="flex shrink-0 items-center"
                 aria-label={t("app.title")}
               >
-                <BrandMark size={32} />
-                <Wordmark size={20} className="hidden sm:inline" />
+                <BrandLogo height={56} className="drop-shadow-[0_2px_6px_rgba(36,6,48,0.16)]" />
               </Link>
               <div className="flex flex-1 justify-center">
                 <HeaderSearch />
