@@ -753,6 +753,18 @@
         "unsubscribeFailed": "No pudimos desactivar las notificaciones."
       }
     },
+    "appUpdate": {
+      "title": "Aplicación y actualizaciones",
+      "description": "Busca la última versión publicada, limpia la caché interna y recarga la app sin cerrar tu sesión.",
+      "modeStandalone": "App instalada (PWA)",
+      "modeBrowser": "Navegador web",
+      "versionBadge": "Caché {version}",
+      "updateButton": "Actualizar app y limpiar caché",
+      "updating": "Actualizando…",
+      "installButton": "Instalar en este dispositivo",
+      "updatedToast": "Caché actualizada. Recargando la última versión…",
+      "iconHint": "Este botón actualiza al instante las funciones, colores y pantallas internas. Por seguridad del teléfono, el ícono externo de tu pantalla de inicio lo refresca Android automáticamente en segundo plano (o al reinstalar) y en iPhone requiere volver a agregarla a inicio."
+    },
     "security": {
       "title": "Contraseña",
       "description": "Cambia tu contraseña. Te pedimos la actual para confirmar que eres tú.",
@@ -1076,7 +1088,10 @@
     "iosIntro": "iOS no permite instalar desde un botón. Sigue estos pasos en Safari (no funciona desde Chrome iOS):",
     "iosStep1": "Abre esta página en Safari.",
     "iosStep2": "Toca el botón de compartir",
-    "iosStep3": "Elige “Añadir a pantalla de inicio” y confirma."
+    "iosStep3": "Elige “Añadir a pantalla de inicio” y confirma.",
+    "updateAvailableTitle": "Nueva versión disponible",
+    "updateAvailableBody": "Hay cambios nuevos en MyList listos para aplicarse.",
+    "reloadNow": "Actualizar"
   },
   "changelog": {
     "title": "Novedades",

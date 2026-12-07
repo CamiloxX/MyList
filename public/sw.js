@@ -5,7 +5,7 @@
 //  - Navigations (HTML): network-first, falling back to cache then "/" offline.
 //  - Everything else (APIs, cross-origin TMDB/Supabase): pass-through.
 
-const VERSION = "v8";
+const VERSION = "v9";
 const CACHE = `mylist-${VERSION}`;
 // Dedicated static page precached at install; "/" stays cached too as a
 // second-chance fallback for navigations that were cached earlier.
@@ -113,7 +113,7 @@ self.addEventListener("push", (event) => {
 // PWA users from ending up with a stack of duplicate windows.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/library";
+  const targetUrl = event.notification.data?.url || "/library";
 
   event.waitUntil(
     (async () => {
@@ -139,4 +139,16 @@ self.addEventListener("notificationclick", (event) => {
       }
     })(),
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (!event.data) return;
+  if (event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  } else {
+    const port = event.ports?.[0];
+    if (event.data.type === "GET_VERSION" && port) {
+      port.postMessage({ version: VERSION });
+    }
+  }
 });

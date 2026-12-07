@@ -753,6 +753,18 @@
         "unsubscribeFailed": "We couldn't disable notifications."
       }
     },
+    "appUpdate": {
+      "title": "App & updates",
+      "description": "Fetch the latest published version, clear internal cache, and reload the app without signing out.",
+      "modeStandalone": "Installed app (PWA)",
+      "modeBrowser": "Web browser",
+      "versionBadge": "Cache {version}",
+      "updateButton": "Update app & clear cache",
+      "updating": "Updating…",
+      "installButton": "Install on this device",
+      "updatedToast": "Cache refreshed. Reloading the latest version…",
+      "iconHint": "This button immediately updates features, colors, and internal screens. Due to mobile OS restrictions, the external home-screen icon is refreshed automatically in the background on Android (or by reinstalling) and on iPhone requires re-adding to Home Screen."
+    },
     "security": {
       "title": "Password",
       "description": "Change your password. We ask for the current one to confirm it's you.",
@@ -1076,7 +1088,10 @@
     "iosIntro": "iOS doesn't allow installing from a button. Follow these steps in Safari (Chrome on iOS won't work):",
     "iosStep1": "Open this page in Safari.",
     "iosStep2": "Tap the share button",
-    "iosStep3": "Pick “Add to Home Screen” and confirm."
+    "iosStep3": "Pick “Add to Home Screen” and confirm.",
+    "updateAvailableTitle": "New version available",
+    "updateAvailableBody": "New updates to MyList are ready to apply.",
+    "reloadNow": "Update"
   },
   "changelog": {
     "title": "What's new",

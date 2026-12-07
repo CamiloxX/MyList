@@ -25,31 +25,31 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: "es",
     icons: [
       {
-        src: "/icon-192.png",
+        src: "/icon-192.png?v=9",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/iconomylist.png",
+        src: "/iconomylist.png?v=9",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/iconomylist.png",
+        src: "/iconomylist.png?v=9",
         sizes: "any",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/icon-maskable-192.png",
+        src: "/icon-maskable-192.png?v=9",
         sizes: "192x192",
         type: "image/png",
         purpose: "maskable",
       },
       {
-        src: "/icon-maskable-512.png",
+        src: "/icon-maskable-512.png?v=9",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",

@@ -16,6 +16,7 @@ import {
 import { AvatarUploadCard } from "@/features/profile/components/avatar-upload-card";
 import { DisplayNameCard } from "@/features/profile/components/display-name-card";
 import { PublicProfileCard } from "@/features/profile/components/public-profile-card";
+import { AppUpdateCard } from "@/features/settings/components/app-update-card";
 import { ChangePasswordForm } from "@/features/settings/components/change-password-form";
 import { LanguageSwitcher } from "@/features/settings/components/language-switcher";
 import { Link } from "@/i18n/navigation";
@@ -188,6 +189,14 @@ export default async function SettingsPage() {
           <p className="text-sm text-muted-foreground">{t("notifications.description")}</p>
         </div>
         <NotificationsToggle />
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-medium">{t("appUpdate.title")}</h2>
+          <p className="text-sm text-muted-foreground">{t("appUpdate.description")}</p>
+        </div>
+        <AppUpdateCard />
       </section>
 
       {isAdmin ? (
