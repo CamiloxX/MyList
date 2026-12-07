@@ -259,24 +259,17 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
         <SeasonsList mediaItemId={item.id} tmdbId={item.source_id} />
       ) : null}
 
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-medium">{t("library.detail.history")}</h2>
-          <div className="hidden sm:block">
-            <WatchEntryTrigger
-              mediaItemId={item.id}
-              mediaTitle={item.title}
-              defaultOpen={defaultOpenLog}
-            />
-          </div>
-        </div>
-        <WatchEntryList entries={entriesList} mediaItemId={item.id} />
-        <div className="sm:hidden">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+        <h2 className="text-lg font-medium">{t("library.detail.history")}</h2>
+        <div className="order-3 sm:order-2">
           <WatchEntryTrigger
             mediaItemId={item.id}
             mediaTitle={item.title}
             defaultOpen={defaultOpenLog}
           />
+        </div>
+        <div className="order-2 sm:order-3 sm:col-span-2">
+          <WatchEntryList entries={entriesList} mediaItemId={item.id} />
         </div>
       </section>
 

@@ -3,7 +3,7 @@
 import { PlusIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -31,25 +31,34 @@ export function WatchEntryTrigger({
   defaultOpen?: boolean;
 }) {
   const t = useTranslations("library.watchEntry");
-  const [open, setOpen] = useState(defaultOpen);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const hasLogParam = defaultOpen || searchParams.get("log") === "true";
+  const consumedLogRef = useRef(hasLogParam);
+  const [open, setOpen] = useState(hasLogParam);
+  const [, startUrlTransition] = useTransition();
 
   useEffect(() => {
-    if (defaultOpen) {
+    if (hasLogParam && !consumedLogRef.current) {
+      consumedLogRef.current = true;
       setOpen(true);
+    } else if (!hasLogParam) {
+      consumedLogRef.current = false;
     }
-  }, [defaultOpen]);
+  }, [hasLogParam]);
 
   const handleOpenChange = (isOpen: boolean) => {
     setOpen(isOpen);
     if (!isOpen) {
+      consumedLogRef.current = true;
       const params = new URLSearchParams(searchParams.toString());
       if (params.has("log")) {
         params.delete("log");
         const nextQuery = params.toString();
-        router.replace(`${pathname}${nextQuery ? `?${nextQuery}` : ""}`);
+        startUrlTransition(() => {
+          router.replace(`${pathname}${nextQuery ? `?${nextQuery}` : ""}`, { scroll: false });
+        });
       }
     }
   };

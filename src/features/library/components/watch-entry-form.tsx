@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ export function WatchEntryForm({
   const tPlatforms = useTranslations("platforms");
   const notifyBadges = useNotifyBadges();
   const celebrateReview = useReviewCelebrate();
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [platformSelection, setPlatformSelection] = useState<string>("Netflix");
   const [otherPlatform, setOtherPlatform] = useState("");
 
@@ -62,10 +62,11 @@ export function WatchEntryForm({
     },
   });
 
-  const onSubmit = handleSubmit((values) => {
+  const onSubmit = handleSubmit(async (values) => {
     const platform =
       platformSelection === "Otra" ? otherPlatform.trim() || null : platformSelection || null;
-    startTransition(async () => {
+    setIsPending(true);
+    try {
       const cleanedNotes = values.notes?.trim() || null;
       const result = await addWatchEntry({
         ...values,
@@ -77,6 +78,20 @@ export function WatchEntryForm({
         toast.error(result.error);
         return;
       }
+
+      // Close the enclosing drawer first so it dismisses synchronously before
+      // any RSC refresh or celebration overlay renders on top.
+      onSuccess?.();
+      reset({
+        mediaItemId,
+        watchedOn: todayIso(),
+        rating: null,
+        platform: "Netflix",
+        notes: "",
+      });
+      setPlatformSelection("Netflix");
+      setOtherPlatform("");
+
       const unlockedBadges = result.newBadges ?? [];
       const celebrated = celebrateReview({
         mediaTitle,
@@ -89,17 +104,9 @@ export function WatchEntryForm({
         toast.success(t("successToast"));
         if (unlockedBadges.length > 0) notifyBadges(unlockedBadges);
       }
-      reset({
-        mediaItemId,
-        watchedOn: todayIso(),
-        rating: null,
-        platform: "Netflix",
-        notes: "",
-      });
-      setPlatformSelection("Netflix");
-      setOtherPlatform("");
-      onSuccess?.();
-    });
+    } finally {
+      setIsPending(false);
+    }
   });
 
   // When `onSuccess` is provided we assume the form is embedded inside a Drawer

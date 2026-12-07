@@ -63,7 +63,7 @@ export function BadgeUnlockOverlay({
       aria-live="assertive"
       aria-label={badge.name}
       className={cn(
-        "fixed inset-0 z-50 flex items-center justify-center p-4",
+        "fixed inset-0 z-[60] flex items-center justify-center p-4",
         leaving ? "animate-out fade-out duration-200" : "animate-in fade-in duration-300",
       )}
     >

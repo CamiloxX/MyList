@@ -12,13 +12,16 @@
 2. **Proveedor global y secuencia ordenada (`src/features/library/components/review-celebration-provider.tsx`, `src/app/[locale]/(app)/layout.tsx`)**:
    - `ReviewCelebrationProvider` vive dentro de `AppLayout` (junto a `BadgeCelebrationProvider`), por lo que la animación sobrevive aunque se cierre el drawer de registro (`WatchEntryTrigger`) y encadena cualquier medalla nueva desbloqueada justo después de cerrarse el pop-up de review, sin solaparse.
 
-3. **Integración e i18n (`watch-entry-form.tsx`, `watch-entry-trigger.tsx`, `library/[id]/page.tsx`, `desktop-series-detail.tsx`, `es.json`, `en.json`, `public/sw.js`)**:
+3. **Integración, autocierre del cajón e i18n (`watch-entry-form.tsx`, `watch-entry-trigger.tsx`, `library/[id]/page.tsx`, `desktop-series-detail.tsx`, `es.json`, `en.json`, `public/sw.js`)**:
    - Propagado `mediaTitle={item.title}` al formulario desde las vistas móvil y escritorio de detalle.
-   - Claves bilingües añadidas en `library.watchEntry.celebration` y versión del Service Worker incrementada a `v10`.
+   - Unificado `<WatchEntryTrigger />` en un único montaje por página usando CSS Grid en `library/[id]/page.tsx` para evitar que en móvil quedaran dos drawers portaled apilados al abrir desde `?log=true`.
+   - Separada la actualización discreta de cierre (`onSuccess` / `setOpen(false)` antes de la transición de URL) para que el cajón de calificación se cierre de inmediato al guardar, y subidos los overlays a `z-[60]`.
+   - Claves bilingües añadidas en `library.watchEntry.celebration` y versión del Service Worker incrementada a `v11`.
 
 ## Por qué
 
 - Reemplazar el toast discreto al terminar de calificar y dejar notas sobre una película, serie o anime por una confirmación memorable centrada en la mascota de **MyList**.
+- Evitar que al registrar una visualización tras marcar un título como «Visto» (`?log=true`) quedara abierto el segundo drawer duplicado debajo o se retrasara el cierre durante `revalidatePath`.
 
 ## Verificación
 
