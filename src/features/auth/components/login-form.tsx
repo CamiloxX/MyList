@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -32,6 +32,17 @@ export function LoginForm() {
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const error = url.searchParams.get("error");
+    if (error !== "oauth-failed" && error !== "missing-code") return;
+
+    toast.error(t("auth.errors.googleConnect"));
+    url.searchParams.delete("error");
+    const cleanUrl = `${url.pathname}${url.search}${url.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+  }, [t]);
 
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {

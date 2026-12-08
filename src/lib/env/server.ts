@@ -26,6 +26,12 @@ const schema = z.object({
   // Authorization header. Optional: without it /api/cron/notifications refuses
   // to run (503), so the endpoint is inert until you wire up the cron.
   CRON_SECRET: z.string().min(16).optional(),
+  // Optional. When both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set,
+  // signInWithGoogle() runs first-party OAuth on our own domain
+  // (/api/auth/google/callback) + supabase.auth.signInWithIdToken so Google's
+  // consent screen shows our domain/brand instead of *.supabase.co.
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 
@@ -38,6 +44,8 @@ const parsed = schema.safeParse({
   VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY || undefined,
   VAPID_SUBJECT: process.env.VAPID_SUBJECT || undefined,
   CRON_SECRET: process.env.CRON_SECRET || undefined,
+  GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID?.trim() || undefined,
+  GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET?.trim() || undefined,
   NODE_ENV: process.env.NODE_ENV,
 });
 

@@ -1,8 +1,17 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { serverEnv } from "@/lib/env/server";
 import { createClient } from "@/lib/supabase/server";
+import {
+  buildGoogleCallbackUrl,
+  createGoogleOAuthTransaction,
+  GOOGLE_OAUTH_COOKIE_NAME,
+  getGoogleOAuthCookieOptions,
+  isDirectGoogleOAuthConfigured,
+  resolveOriginFromHeaders,
+} from "./google-oauth";
 import {
   type ChangePasswordInput,
   changePasswordSchema,
@@ -149,13 +158,24 @@ export async function signOut(): Promise<void> {
 
 export async function signInWithGoogle(): Promise<SignInResult> {
   try {
-    const supabase = await createClient();
-    const headerList = await headers();
-    const host = headerList.get("x-forwarded-host") ?? headerList.get("host") ?? "localhost:3000";
-    const protocol =
-      headerList.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-    const origin = `${protocol}://${host}`;
+    const origin = resolveOriginFromHeaders(await headers());
 
+    if (isDirectGoogleOAuthConfigured(serverEnv)) {
+      const tx = createGoogleOAuthTransaction({
+        clientId: serverEnv.GOOGLE_CLIENT_ID,
+        redirectUri: buildGoogleCallbackUrl(origin),
+        nextPath: "/library",
+      });
+      const cookieStore = await cookies();
+      cookieStore.set(
+        GOOGLE_OAUTH_COOKIE_NAME,
+        tx.cookieValue,
+        getGoogleOAuthCookieOptions(origin),
+      );
+      return { ok: true, redirectTo: tx.authorizeUrl };
+    }
+
+    const supabase = await createClient();
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
