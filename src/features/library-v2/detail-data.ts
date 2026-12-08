@@ -29,7 +29,12 @@ type WatchEntry = {
   season_number: number | null;
 };
 
-export type AnimeStreamingItem = { name: string; url: string; iconUrl: string | null };
+export type AnimeStreamingItem = {
+  name: string;
+  url: string;
+  iconUrl: string | null;
+  color?: string | null;
+};
 
 export type DetailProviders =
   | { type: "tmdb"; data: WatchProvidersForTitle }

@@ -10,6 +10,23 @@ function isAllowedHost(hostname: string): boolean {
   return hostname === ALLOWED_TMDB_HOST || hostname.endsWith(".anilist.co");
 }
 
+async function fetchUpstreamWithRetry(url: string): Promise<Response | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const upstream = await fetch(url, {
+        headers: { "User-Agent": "MyList/1.0" },
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: 86400 },
+      });
+      if (upstream.ok) return upstream;
+      if (upstream.status < 500) return null;
+    } catch {
+      // Retry once on transient connection or timeout errors (e.g. dual-stack connect timeouts).
+    }
+  }
+  return null;
+}
+
 export async function GET(_req: Request, ctx: { params: Promise<{ enc: string }> }) {
   const { enc } = await ctx.params;
 
@@ -23,9 +40,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ enc: string }>
     return new Response(null, { status: 400 });
   }
 
+  const upstream = await fetchUpstreamWithRetry(target.toString());
+  if (!upstream) return new Response(null, { status: 502 });
+
   try {
-    const upstream = await fetch(target.toString(), { next: { revalidate: 86400 } });
-    if (!upstream.ok) return new Response(null, { status: 502 });
     const body = await upstream.arrayBuffer();
     return new Response(body, {
       headers: {
