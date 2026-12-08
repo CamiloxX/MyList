@@ -40,9 +40,14 @@ export function GrantBadgesPanel({ badges }: { badges: AdminBadge[] }) {
       setUsers([]);
       return;
     }
+    let cancelled = false;
     startSearch(async () => {
-      setUsers(await searchUsersForGrant(q));
+      const next = await searchUsersForGrant(q);
+      if (!cancelled) setUsers(next);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [debounced]);
 
   const selectUser = (user: GrantUser) => {

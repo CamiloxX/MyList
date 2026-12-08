@@ -1,5 +1,6 @@
 import "server-only";
 
+import { serverEnv } from "@/lib/env/server";
 import { getOmdbRatings } from "@/lib/omdb/client";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
 import { getAggregatedRatings } from "@/lib/ratings/aggregator";
@@ -27,7 +28,7 @@ export async function fetchPosterRatings(
   items: ReadonlyArray<{ id: number; kind: "movie" | "tv" }>,
 ): Promise<Map<string, OmdbRatings>> {
   const out = new Map<string, OmdbRatings>();
-  if (items.length === 0) return out;
+  if (!serverEnv.OMDB_API_KEY || items.length === 0) return out;
 
   const settled = await Promise.allSettled(
     items.map(async (item) => {

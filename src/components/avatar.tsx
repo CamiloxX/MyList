@@ -24,9 +24,25 @@ const TEXT_CLASS: Record<AvatarSize, string> = {
   lg: "text-base",
 };
 
+export function sanitizeAvatarSrc(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:image/")
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function Avatar({ src, name, size = "sm", className }: AvatarProps) {
   const px = SIZE_PX[size];
-  const initialsText = initials(name ?? "");
+  const safeSrc = sanitizeAvatarSrc(src);
+  const trimmedName = name?.trim() ?? "";
+  const initialsText = initials(trimmedName);
   const explicitSize = {
     xs: "size-6",
     sm: "size-8",
@@ -34,7 +50,7 @@ export function Avatar({ src, name, size = "sm", className }: AvatarProps) {
     lg: "size-16",
   }[size];
 
-  if (src) {
+  if (safeSrc) {
     return (
       <span
         className={cn(
@@ -44,8 +60,8 @@ export function Avatar({ src, name, size = "sm", className }: AvatarProps) {
         )}
       >
         <Image
-          src={src}
-          alt={name ?? ""}
+          src={safeSrc}
+          alt={trimmedName}
           fill
           sizes={`${px}px`}
           className="object-cover"
@@ -55,17 +71,23 @@ export function Avatar({ src, name, size = "sm", className }: AvatarProps) {
     );
   }
 
+  const fallbackClassName = cn(
+    "inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-medium uppercase text-muted-foreground",
+    explicitSize,
+    TEXT_CLASS[size],
+    className,
+  );
+
+  if (trimmedName) {
+    return (
+      <span className={fallbackClassName} role="img" aria-label={trimmedName}>
+        {initialsText || "?"}
+      </span>
+    );
+  }
+
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-muted font-medium uppercase text-muted-foreground",
-        explicitSize,
-        TEXT_CLASS[size],
-        className,
-      )}
-      role="img"
-      aria-label={name ?? "avatar"}
-    >
+    <span className={fallbackClassName} aria-hidden>
       {initialsText || "?"}
     </span>
   );

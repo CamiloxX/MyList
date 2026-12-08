@@ -36,6 +36,15 @@ const ICON_BY_KEY = {
 
 export type BadgeIconKey = keyof typeof ICON_BY_KEY;
 
+export function sanitizeBadgeIconUrl(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/")) {
+    return trimmed;
+  }
+  return null;
+}
+
 /**
  * Renders a badge's icon: an uploaded image when `iconUrl` is set (admin-created
  * badges), otherwise the Lucide icon named by `iconKey` (built-ins). Falls back
@@ -57,11 +66,12 @@ export function BadgeIcon({
   name?: string;
   className?: string;
 }) {
-  if (iconUrl) {
+  const safeUrl = sanitizeBadgeIconUrl(iconUrl);
+  if (safeUrl) {
     return (
       // biome-ignore lint/performance/noImgElement: user-uploaded badge art on an arbitrary Supabase URL; next/image would need per-host config.
       <img
-        src={iconUrl}
+        src={safeUrl}
         alt={name ?? ""}
         className="size-full object-cover"
         loading="lazy"

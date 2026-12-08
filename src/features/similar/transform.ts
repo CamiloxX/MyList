@@ -24,6 +24,7 @@ export function normalizeTmdbMovieSimilar(
   currentSourceId: string,
   limit = DEFAULT_SIMILAR_LIMIT,
 ): SimilarTitleItem[] {
+  if (!Number.isFinite(limit) || limit <= 0) return [];
   const seen = new Set<string>([currentSourceId]);
   const out: SimilarTitleItem[] = [];
 
@@ -61,6 +62,7 @@ export function normalizeTmdbTvSimilar(
   currentSourceId: string,
   limit = DEFAULT_SIMILAR_LIMIT,
 ): SimilarTitleItem[] {
+  if (!Number.isFinite(limit) || limit <= 0) return [];
   const seen = new Set<string>([currentSourceId]);
   const out: SimilarTitleItem[] = [];
 
@@ -98,6 +100,7 @@ export function normalizeAnimeSimilar(
   currentSourceId: string,
   limit = DEFAULT_SIMILAR_LIMIT,
 ): SimilarTitleItem[] {
+  if (!Number.isFinite(limit) || limit <= 0) return [];
   const seen = new Set<string>([currentSourceId]);
   const out: SimilarTitleItem[] = [];
 

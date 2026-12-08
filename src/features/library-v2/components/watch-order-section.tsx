@@ -39,8 +39,10 @@ export async function WatchOrderSection({
   const anyEntries = result.orders[firstKind] ?? [];
   if (anyEntries.length < 2) return <>{emptyFallback}</>;
 
-  const t = await getTranslations("libraryV2.watchOrder");
-  const ownedMap = await getOwnedMediaItemIds(anyEntries);
+  const [t, ownedMap] = await Promise.all([
+    getTranslations("libraryV2.watchOrder"),
+    getOwnedMediaItemIds(anyEntries),
+  ]);
 
   const tabs = orderKinds.map((k) => ({
     key: k,

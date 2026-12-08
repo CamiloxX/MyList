@@ -96,6 +96,13 @@ export function BadgeFormDrawer({
     reset(badge ? toFormValues(badge) : EMPTY);
   }, [open, badge, editing, reset]);
 
+  useEffect(() => {
+    if (!iconPreview) return;
+    return () => {
+      URL.revokeObjectURL(iconPreview);
+    };
+  }, [iconPreview]);
+
   // Auto-derive the id from the name while creating, until the admin edits it.
   const nameValue = watch("name");
   useEffect(() => {

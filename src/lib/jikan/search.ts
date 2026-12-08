@@ -49,8 +49,11 @@ export function jikanPoster(item: JikanAnime): string | null {
  * avoids the issue without changing the asset; AniList CDN URLs pass untouched.
  */
 function normalizeMalImageUrl(url: string | null): string | null {
-  if (!url) return null;
-  return url.replace(/^https?:\/\/myanimelist\.net\//, "https://cdn.myanimelist.net/");
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  return trimmed
+    .replace(/^https?:\/\/myanimelist\.net\//i, "https://cdn.myanimelist.net/")
+    .replace(/^http:\/\/cdn\.myanimelist\.net\//i, "https://cdn.myanimelist.net/");
 }
 
 /** Spanish label for anime media type. */

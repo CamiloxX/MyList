@@ -4,6 +4,7 @@ import { createTranslator } from "next-intl";
 import enMessages from "@/i18n/messages/en.json";
 import esMessages from "@/i18n/messages/es.json";
 import type { Locale } from "@/i18n/routing";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { sendPushToUserAdmin } from "./send";
 
@@ -38,24 +39,52 @@ export async function dispatchWeeklySummary(): Promise<WeeklySummary> {
   const empty: WeeklySummary = { notified: 0, sent: 0, failed: 0, pruned: 0 };
 
   // Who can receive a push at all.
-  const { data: subs } = await admin.from("push_subscriptions").select("user_id");
-  const userIds = [...new Set((subs ?? []).map((s) => s.user_id))];
+  const subs = await fetchAllRows<{ user_id: string }>((from, to) =>
+    admin
+      .from("push_subscriptions")
+      .select("user_id")
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  const userIds = [...new Set(subs.map((s) => s.user_id))];
   if (userIds.length === 0) return empty;
 
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const sinceTs = since.toISOString();
   const sinceDate = sinceTs.slice(0, 10);
 
-  // Pull the week's raw activity in three bulk queries, then tally per user in
-  // JS — cheaper than 3×N per-user count queries.
-  const [watchRes, addedRes, badgeRes] = await Promise.all([
-    admin
-      .from("watch_entries")
-      .select("user_id")
-      .gte("watched_on", sinceDate)
-      .in("user_id", userIds),
-    admin.from("media_items").select("user_id").gte("created_at", sinceTs).in("user_id", userIds),
-    admin.from("user_badges").select("user_id").gte("earned_at", sinceTs).in("user_id", userIds),
+  // Pull the week's raw activity in three bulk queries, paginated past 1000 rows,
+  // then tally per user in JS — cheaper than 3×N per-user count queries.
+  const [watchRows, addedRows, badgeRows, profilesRes] = await Promise.all([
+    fetchAllRows<{ user_id: string }>((from, to) =>
+      admin
+        .from("watch_entries")
+        .select("user_id")
+        .gte("watched_on", sinceDate)
+        .in("user_id", userIds)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllRows<{ user_id: string }>((from, to) =>
+      admin
+        .from("media_items")
+        .select("user_id")
+        .gte("created_at", sinceTs)
+        .in("user_id", userIds)
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllRows<{ user_id: string }>((from, to) =>
+      admin
+        .from("user_badges")
+        .select("user_id")
+        .gte("earned_at", sinceTs)
+        .in("user_id", userIds)
+        .order("user_id", { ascending: true })
+        .order("badge_id", { ascending: true })
+        .range(from, to),
+    ),
+    admin.from("profiles").select("id, locale").in("id", userIds),
   ]);
 
   const counts = new Map<string, Counts>();
@@ -64,13 +93,14 @@ export async function dispatchWeeklySummary(): Promise<WeeklySummary> {
     c[key] += 1;
     counts.set(userId, c);
   };
-  for (const row of watchRes.data ?? []) bump(row.user_id, "views");
-  for (const row of addedRes.data ?? []) bump(row.user_id, "added");
-  for (const row of badgeRes.data ?? []) bump(row.user_id, "badges");
+  for (const row of watchRows) bump(row.user_id, "views");
+  for (const row of addedRows) bump(row.user_id, "added");
+  for (const row of badgeRows) bump(row.user_id, "badges");
 
   // Locale per user (default es).
-  const { data: profiles } = await admin.from("profiles").select("id, locale").in("id", userIds);
-  const localeByUser = new Map((profiles ?? []).map((p) => [p.id, normalizeLocale(p.locale)]));
+  const localeByUser = new Map(
+    (profilesRes.data ?? []).map((p) => [p.id, normalizeLocale(p.locale)]),
+  );
 
   const summary: WeeklySummary = { ...empty };
 

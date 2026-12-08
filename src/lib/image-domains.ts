@@ -13,6 +13,9 @@ export function normalizePosterSrc(raw: string | null | undefined): string | nul
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       return null;
     }
+    if (url.username !== "" || url.password !== "") {
+      return null;
+    }
     return trimmed;
   } catch {
     return null;
@@ -28,6 +31,7 @@ export function isNextImageOptimizable(src: string): boolean {
   }
 
   if (url.protocol !== "https:") return false;
+  if (url.port !== "" || url.username !== "" || url.password !== "") return false;
 
   const host = url.hostname.toLowerCase();
   const path = url.pathname;

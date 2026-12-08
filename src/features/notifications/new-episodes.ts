@@ -5,6 +5,7 @@ import enMessages from "@/i18n/messages/en.json";
 import esMessages from "@/i18n/messages/es.json";
 import type { Locale } from "@/i18n/routing";
 import { getJikanAiring } from "@/lib/jikan/airing";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getTmdbTvLastEpisode } from "@/lib/tmdb/tv";
 import { sendPushToUserAdmin } from "./send";
@@ -83,21 +84,31 @@ export async function dispatchNewEpisodes(): Promise<NewEpisodesSummary> {
     pruned: 0,
   };
 
-  const { data: subs } = await admin.from("push_subscriptions").select("user_id");
-  const userIds = [...new Set((subs ?? []).map((s) => s.user_id))];
+  const subs = await fetchAllRows<{ user_id: string }>((from, to) =>
+    admin
+      .from("push_subscriptions")
+      .select("user_id")
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  const userIds = [...new Set(subs.map((s) => s.user_id))];
   if (userIds.length === 0) return empty;
 
-  const { data: items } = await admin
-    .from("media_items")
-    .select("id, user_id, title, source, source_id, kind")
-    .eq("notify_episodes", true)
-    .in("kind", ["tv", "anime"])
-    .in("user_id", userIds);
-  if (!items || items.length === 0) return empty;
+  const items = await fetchAllRows<WatchingItem>((from, to) =>
+    admin
+      .from("media_items")
+      .select("id, user_id, title, source, source_id, kind")
+      .eq("notify_episodes", true)
+      .in("kind", ["tv", "anime"])
+      .in("user_id", userIds)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (items.length === 0) return empty;
 
   // Group by show so we look each one up exactly once.
   const groups = new Map<string, { sample: WatchingItem; members: WatchingItem[] }>();
-  for (const it of items as WatchingItem[]) {
+  for (const it of items) {
     const key = `${it.kind}:${it.source}:${it.source_id}`;
     const g = groups.get(key);
     if (g) g.members.push(it);

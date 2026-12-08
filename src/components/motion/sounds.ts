@@ -124,12 +124,10 @@ export function useMyListIntroSound(basePath = "") {
   }, []);
 
   const toggleMuted = useCallback(() => {
-    setMutedState((prev) => {
-      const next = !prev;
-      setMyListSoundMuted(next);
-      return next;
-    });
-  }, []);
+    const next = !muted;
+    setMutedState(next);
+    setMyListSoundMuted(next);
+  }, [muted]);
 
   const setVolume = useCallback((next: number) => {
     const v = clampSoundVolume(next);

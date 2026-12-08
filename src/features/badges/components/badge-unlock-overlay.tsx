@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { BadgeDefinition, BadgeTier } from "../types";
-import { BadgeIcon } from "./badge-icon";
+import { BadgeIcon, sanitizeBadgeIconUrl } from "./badge-icon";
 
 type TierPalette = {
   highlight: string;
@@ -96,6 +96,11 @@ export function BadgeUnlockOverlay({
   const remainingMsRef = useRef(AUTO_DISMISS_MS);
   const startedAtRef = useRef<number>(0);
   const timerRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+  const pausedRef = useRef(false);
+  const hoveredRef = useRef(false);
+  const focusedRef = useRef(false);
+  const touchedRef = useRef(false);
 
   const requestClose = useCallback(() => {
     if (closingRef.current) return;
@@ -105,7 +110,10 @@ export function BadgeUnlockOverlay({
       timerRef.current = null;
     }
     setLeaving(true);
-    window.setTimeout(onDismiss, 200);
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null;
+      onDismiss();
+    }, 200);
   }, [onDismiss]);
 
   const startTimer = useCallback(() => {
@@ -115,19 +123,23 @@ export function BadgeUnlockOverlay({
     timerRef.current = window.setTimeout(requestClose, remainingMsRef.current);
   }, [requestClose]);
 
-  const pauseTimer = useCallback(() => {
-    if (closingRef.current || timerRef.current === null) return;
-    window.clearTimeout(timerRef.current);
-    timerRef.current = null;
-    const elapsed = Date.now() - startedAtRef.current;
-    remainingMsRef.current = Math.max(250, remainingMsRef.current - elapsed);
-    setPaused(true);
-  }, []);
-
-  const resumeTimer = useCallback(() => {
+  const syncPauseState = useCallback(() => {
     if (closingRef.current) return;
-    setPaused(false);
-    startTimer();
+    const shouldPause = hoveredRef.current || focusedRef.current || touchedRef.current;
+    if (shouldPause && !pausedRef.current) {
+      pausedRef.current = true;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const elapsed = Date.now() - startedAtRef.current;
+      remainingMsRef.current = Math.max(250, remainingMsRef.current - elapsed);
+      setPaused(true);
+    } else if (!shouldPause && pausedRef.current) {
+      pausedRef.current = false;
+      setPaused(false);
+      startTimer();
+    }
   }, [startTimer]);
 
   useEffect(() => {
@@ -143,19 +155,30 @@ export function BadgeUnlockOverlay({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
       window.removeEventListener("keydown", onKey);
     };
   }, [requestClose, startTimer]);
 
   const metalGradId = `mylist-medal-metal-${uid}`;
   const bevelGradId = `mylist-medal-bevel-${uid}`;
+  const titleId = `mylist-unlock-title-${uid}`;
+  const descId = `mylist-unlock-desc-${uid}`;
+  const safeIconUrl = sanitizeBadgeIconUrl(badge.iconUrl);
 
   return (
     <div
       role="alertdialog"
       aria-live="assertive"
-      aria-label={badge.name}
+      aria-labelledby={titleId}
+      aria-describedby={descId}
       className={cn(
         "fixed inset-0 z-[70] flex items-end justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center sm:pb-4",
         leaving ? "animate-out fade-out duration-200" : "animate-in fade-in duration-200",
@@ -163,6 +186,7 @@ export function BadgeUnlockOverlay({
     >
       <button
         type="button"
+        tabIndex={-1}
         aria-label={t("closeAria")}
         onClick={requestClose}
         className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
@@ -170,12 +194,39 @@ export function BadgeUnlockOverlay({
 
       {/* Interactive trophy plaque */}
       <div
-        onPointerEnter={pauseTimer}
-        onPointerLeave={resumeTimer}
-        onTouchStart={pauseTimer}
-        onTouchEnd={resumeTimer}
-        onFocusCapture={pauseTimer}
-        onBlurCapture={resumeTimer}
+        onPointerEnter={(e) => {
+          if (e.pointerType === "mouse") {
+            hoveredRef.current = true;
+            syncPauseState();
+          }
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") {
+            hoveredRef.current = false;
+            syncPauseState();
+          }
+        }}
+        onTouchStart={() => {
+          touchedRef.current = true;
+          syncPauseState();
+        }}
+        onTouchEnd={() => {
+          touchedRef.current = false;
+          syncPauseState();
+        }}
+        onTouchCancel={() => {
+          touchedRef.current = false;
+          syncPauseState();
+        }}
+        onFocusCapture={() => {
+          focusedRef.current = true;
+          syncPauseState();
+        }}
+        onBlurCapture={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          focusedRef.current = false;
+          syncPauseState();
+        }}
         className={cn(
           "relative w-full max-w-[440px] overflow-hidden rounded-2xl border border-white/12 bg-[#16091e]/96 text-[#FEF7E4]",
           "shadow-[0_24px_64px_-12px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.14)]",
@@ -292,10 +343,10 @@ export function BadgeUnlockOverlay({
 
               {/* Medallion center artwork */}
               <div className="relative z-10 flex size-12 items-center justify-center overflow-hidden rounded-full sm:size-14">
-                {badge.iconUrl ? (
+                {safeIconUrl ? (
                   // biome-ignore lint/performance/noImgElement: user-uploaded badge artwork on an arbitrary URL.
                   <img
-                    src={badge.iconUrl}
+                    src={safeIconUrl}
                     alt={badge.name}
                     className="size-12 rounded-full object-cover ring-1 ring-white/25 sm:size-14"
                   />
@@ -359,6 +410,7 @@ export function BadgeUnlockOverlay({
             </div>
 
             <h2
+              id={titleId}
               className="mylist-unlock-reveal mt-1 font-display text-lg font-bold leading-snug tracking-tight text-[#FEF7E4] sm:text-xl"
               style={{ animationDelay: "230ms" }}
             >
@@ -366,6 +418,7 @@ export function BadgeUnlockOverlay({
             </h2>
 
             <p
+              id={descId}
               className="mylist-unlock-reveal mt-0.5 line-clamp-2 text-xs leading-relaxed text-[#FEF7E4]/72 sm:text-[13px]"
               style={{ animationDelay: "300ms" }}
             >

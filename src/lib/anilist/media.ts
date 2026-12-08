@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import type { JikanAnime } from "@/lib/jikan/schemas";
 import { anilistQuery } from "./client";
@@ -54,6 +55,18 @@ export const ANILIST_MEDIA_FIELDS = `
   }
 `;
 
+const NUMERIC_ID_RE = /^\d+$/;
+
+function parsePositiveIntId(sourceId: string | number): number | null {
+  if (typeof sourceId === "number") {
+    return Number.isSafeInteger(sourceId) && sourceId > 0 ? sourceId : null;
+  }
+  const trimmed = sourceId.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return null;
+  const id = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 const dualLookupSchema = z.object({
   byMal: z
     .object({
@@ -103,20 +116,29 @@ const SEARCH_ANIME_QUERY = `
   }
 `;
 
+const loadAnilistMediaById = cache(
+  async (id: number, revalidate: number | false): Promise<AnilistMedia | null> => {
+    const raw = await anilistQuery<unknown>(LOOKUP_BY_SOURCE_ID_QUERY, { id }, { revalidate });
+    const parsed = dualLookupSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new Error(`AniList lookup unexpected payload: ${parsed.error.message}`);
+    }
+    return parsed.data.byMal?.media[0] ?? parsed.data.byAl?.media[0] ?? null;
+  },
+);
+
 /**
  * Fetches one anime by either its MyAnimeList ID (`idMal`) or AniList ID (`id`)
  * using `Page` lookups so missing records return `null` instead of HTTP 404.
+ * Deduplicated per render via React.cache.
  */
 export async function fetchAnilistMediaBySourceId(
   sourceId: string | number,
   revalidate: number | false = 86400,
 ): Promise<AnilistMedia | null> {
-  const id = typeof sourceId === "number" ? sourceId : Number.parseInt(sourceId, 10);
-  if (!Number.isFinite(id) || id <= 0) return null;
-
-  const raw = await anilistQuery<unknown>(LOOKUP_BY_SOURCE_ID_QUERY, { id }, { revalidate });
-  const parsed = dualLookupSchema.parse(raw);
-  return parsed.byMal?.media[0] ?? parsed.byAl?.media[0] ?? null;
+  const id = parsePositiveIntId(sourceId);
+  if (!id) return null;
+  return loadAnilistMediaById(id, revalidate);
 }
 
 /**
@@ -125,7 +147,7 @@ export async function fetchAnilistMediaBySourceId(
  * and full search queries.
  */
 export async function searchAnilistAnime(query: string): Promise<JikanAnime[]> {
-  const trimmed = query.trim();
+  const trimmed = query.trim().slice(0, 200);
   if (!trimmed) return [];
 
   const raw = await anilistQuery<unknown>(

@@ -6,6 +6,15 @@ import type { AiringStatus } from "@/lib/airing-status";
 import { tmdbFetch } from "./client";
 import { tmdbImage } from "./images";
 
+const NUMERIC_ID_RE = /^\d+$/;
+
+function normalizePositiveNumericId(id: string): string | null {
+  const trimmed = id.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return null;
+  const num = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(num) && num > 0 ? trimmed : null;
+}
+
 const fetchTmdbTvDaily = cache((id: string) =>
   tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 }),
 );
@@ -44,8 +53,10 @@ const tmdbTvDetailSchema = z.object({
  * detail-page render.
  */
 export async function getTmdbTvSeasons(id: string): Promise<TmdbSeason[] | null> {
+  const cleanId = normalizePositiveNumericId(id);
+  if (!cleanId) return null;
   try {
-    const raw = await fetchTmdbTvDaily(id);
+    const raw = await fetchTmdbTvDaily(cleanId);
     const parsed = tmdbTvDetailSchema.parse(raw);
     return parsed.seasons.filter((s) => s.season_number > 0);
   } catch (error) {
@@ -62,8 +73,10 @@ export async function getTmdbTvSeasons(id: string): Promise<TmdbSeason[] | null>
 export async function getTmdbTvSummary(
   id: string,
 ): Promise<{ name: string; seasons: TmdbSeason[] } | null> {
+  const cleanId = normalizePositiveNumericId(id);
+  if (!cleanId) return null;
   try {
-    const raw = await fetchTmdbTvDaily(id);
+    const raw = await fetchTmdbTvDaily(cleanId);
     const parsed = tmdbTvDetailSchema.parse(raw);
     return { name: parsed.name, seasons: parsed.seasons.filter((s) => s.season_number > 0) };
   } catch (error) {
@@ -102,8 +115,10 @@ export type TmdbEpisode = {
  * but the short TTL also dedupes the case where many users track the same show.
  */
 export async function getTmdbTvLastEpisode(id: string): Promise<TmdbEpisode | null> {
+  const cleanId = normalizePositiveNumericId(id);
+  if (!cleanId) return null;
   try {
-    const raw = await fetchTmdbTvHourly(id);
+    const raw = await fetchTmdbTvHourly(cleanId);
     const parsed = tmdbTvAiringSchema.parse(raw);
     const ep = parsed.last_episode_to_air;
     if (!ep) return null;
@@ -134,8 +149,10 @@ const tmdbTvStatusSchema = z.object({
  * Returns "unknown" on failure so callers just skip the badge.
  */
 export async function getTmdbTvAiringStatus(id: string): Promise<AiringStatus> {
+  const cleanId = normalizePositiveNumericId(id);
+  if (!cleanId) return "unknown";
   try {
-    const raw = await fetchTmdbTvHourly(id);
+    const raw = await fetchTmdbTvHourly(cleanId);
     const parsed = tmdbTvStatusSchema.parse(raw);
     if (parsed.next_episode_to_air) return "airing";
     const status = (parsed.status ?? "").toLowerCase();
@@ -157,8 +174,10 @@ export async function getTmdbTvAiringStatus(id: string): Promise<AiringStatus> {
  * show has nothing scheduled or the request fails.
  */
 export async function getTmdbTvNextEpisode(id: string): Promise<TmdbEpisode | null> {
+  const cleanId = normalizePositiveNumericId(id);
+  if (!cleanId) return null;
   try {
-    const raw = await fetchTmdbTvHourly(id);
+    const raw = await fetchTmdbTvHourly(cleanId);
     const parsed = tmdbTvStatusSchema.parse(raw);
     const ep = parsed.next_episode_to_air;
     if (!ep) return null;
@@ -217,12 +236,13 @@ export async function getTmdbSeasonEpisodes(
   tvId: string,
   seasonNumber: number,
 ): Promise<SeasonEpisodeItem[]> {
-  if (!/^\d+$/.test(tvId) || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
+  const cleanTvId = normalizePositiveNumericId(tvId);
+  if (!cleanTvId || !Number.isInteger(seasonNumber) || seasonNumber < 0) {
     return [];
   }
 
   try {
-    const raw = await fetchTmdbSeasonDetail(`${tvId}:${seasonNumber}`);
+    const raw = await fetchTmdbSeasonDetail(`${cleanTvId}:${seasonNumber}`);
     const parsed = tmdbSeasonDetailResponseSchema.safeParse(raw);
     if (!parsed.success) return [];
 

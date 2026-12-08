@@ -9,6 +9,7 @@ import { Markdown } from "@/components/markdown";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import { isStaleDeploymentError } from "@/features/auth/utils";
 import { cn } from "@/lib/utils";
 import { deleteComment, editComment } from "../actions";
 import type { TitleCommentListItem } from "../types";
@@ -21,6 +22,7 @@ type Props = {
 
 export function CommentCard({ comment, viewerId, viewerIsAdmin }: Props) {
   const t = useTranslations("comments");
+  const tRoot = useTranslations();
   const format = useFormatter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.body_md);
@@ -34,25 +36,45 @@ export function CommentCard({ comment, viewerId, viewerIsAdmin }: Props) {
   const fallbackName = t("anonymous");
 
   const handleSave = () => {
+    if (draft.trim().length === 0) return;
     startTransition(async () => {
-      const result = await editComment({ commentId: comment.id, body: draft });
-      if (result.ok) {
-        setEditing(false);
-        toast.success(t("updated"));
-      } else {
-        toast.error(result.error);
+      try {
+        const result = await editComment({ commentId: comment.id, body: draft });
+        if (result.ok) {
+          setEditing(false);
+          toast.success(t("updated"));
+        } else {
+          toast.error(result.error);
+        }
+      } catch (err) {
+        if (isStaleDeploymentError(err)) {
+          toast.info(tRoot("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        toast.error(tRoot("auth.errors.networkError"));
       }
     });
   };
 
   const handleDelete = () => {
     startTransition(async () => {
-      const result = await deleteComment(comment.id);
-      if (result.ok) {
-        toast.success(t("deleted"));
-      } else {
+      try {
+        const result = await deleteComment(comment.id);
+        if (result.ok) {
+          toast.success(t("deleted"));
+        } else {
+          setConfirmDelete(false);
+          toast.error(result.error);
+        }
+      } catch (err) {
         setConfirmDelete(false);
-        toast.error(result.error);
+        if (isStaleDeploymentError(err)) {
+          toast.info(tRoot("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        toast.error(tRoot("auth.errors.networkError"));
       }
     });
   };
@@ -118,7 +140,12 @@ export function CommentCard({ comment, viewerId, viewerIsAdmin }: Props) {
                 <XIcon className="size-3.5" aria-hidden />
                 {t("cancel")}
               </Button>
-              <Button type="button" size="sm" disabled={isPending} onClick={handleSave}>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isPending || draft.trim().length === 0}
+                onClick={handleSave}
+              >
                 <CheckIcon className="size-3.5" aria-hidden />
                 {isPending ? t("saving") : t("save")}
               </Button>

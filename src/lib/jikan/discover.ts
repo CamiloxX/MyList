@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import { anilistQuery } from "@/lib/anilist/client";
 import { ANILIST_MEDIA_FIELDS } from "@/lib/anilist/media";
@@ -14,6 +15,11 @@ import {
 import type { JikanAnime, JikanGenre } from "./schemas";
 
 const DEFAULT_REVALIDATE = 60 * 60 * 6; // 6h
+
+function normalizePage(page: number | undefined): number {
+  if (typeof page !== "number" || !Number.isFinite(page) || page < 1) return 1;
+  return Math.min(500, Math.floor(page));
+}
 
 export type JikanAnimeType = "tv" | "movie" | "ova" | "ona" | "special" | "music";
 export type JikanTopFilter = "airing" | "upcoming" | "bypopularity" | "favorite";
@@ -181,7 +187,7 @@ export async function getTopAnime(
   const raw = await anilistQuery<unknown>(
     TOP_ANIME_QUERY,
     {
-      page: options.page ?? 1,
+      page: normalizePage(options.page),
       format: toAnilistFormat(options.type),
       status,
       sort,
@@ -216,10 +222,12 @@ async function resolveGenreNames(ids: number[] | undefined): Promise<string[]> {
  */
 export async function discoverAnime(filters: DiscoverAnimeFilters = {}): Promise<JikanAnime[]> {
   const genreNames = await resolveGenreNames(filters.genres);
-  const page = filters.page ?? 1;
+  const page = normalizePage(filters.page);
   const format = toAnilistFormat(filters.type);
   const minScore =
-    typeof filters.minScore === "number" && filters.minScore > 0
+    typeof filters.minScore === "number" &&
+    Number.isFinite(filters.minScore) &&
+    filters.minScore > 0
       ? Math.max(0, Math.round(filters.minScore * 10) - 1)
       : undefined;
 
@@ -252,10 +260,7 @@ export async function discoverAnime(filters: DiscoverAnimeFilters = {}): Promise
   return results;
 }
 
-/** Anime recommendations from AniList for a MAL or AniList id. */
-export async function getAnimeRecommendations(malId: number): Promise<JikanAnime[]> {
-  if (!Number.isFinite(malId) || malId <= 0) return [];
-
+const loadAnimeRecommendations = cache(async (malId: number): Promise<JikanAnime[]> => {
   const raw = await anilistQuery<unknown>(
     RECOMMENDATIONS_QUERY,
     { id: malId },
@@ -279,24 +284,34 @@ export async function getAnimeRecommendations(malId: number): Promise<JikanAnime
     );
 
   return dedupeByMalId(mediaList.map(mapAnilistToJikanAnime));
+});
+
+/** Anime recommendations from AniList for a MAL or AniList id. */
+export async function getAnimeRecommendations(malId: number): Promise<JikanAnime[]> {
+  if (!Number.isSafeInteger(malId) || malId <= 0) return [];
+  return loadAnimeRecommendations(malId);
 }
 
-/** Catalog of anime genres from AniList, cached for a day. */
-export async function getAnimeGenres(): Promise<JikanGenre[]> {
+const loadAnimeGenres = cache(async (): Promise<JikanGenre[]> => {
   try {
     const raw = await anilistQuery<unknown>(GENRES_QUERY, {}, { revalidate: 60 * 60 * 24 });
     const parsed = genresResponseSchema.safeParse(raw);
     if (!parsed.success) {
       throw new Error(`AniList GenreCollection unexpected payload: ${parsed.error.message}`);
     }
-    return parsed.data.GenreCollection.filter((name) => name.toLowerCase() !== "hentai").map(
-      (name) => ({
+    return parsed.data.GenreCollection.map((name) => name.trim())
+      .filter((name) => name.length > 0 && name.toLowerCase() !== "hentai")
+      .map((name) => ({
         mal_id: genreNameToId(name),
         name,
-      }),
-    );
+      }));
   } catch (error) {
     console.warn("[anilist-genres] falling back to canonical genres:", error);
     return Object.entries(CANONICAL_ANIME_GENRES).map(([name, mal_id]) => ({ mal_id, name }));
   }
+});
+
+/** Catalog of anime genres from AniList, cached for a day and deduplicated per render. */
+export async function getAnimeGenres(): Promise<JikanGenre[]> {
+  return loadAnimeGenres();
 }

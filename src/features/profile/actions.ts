@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { safeActionError } from "@/lib/action-error";
 import { createClient } from "@/lib/supabase/server";
+import { matchesImageMagicBytes } from "./image-validation";
 import {
   ALLOWED_AVATAR_MIME,
   type AllowedAvatarMime,
@@ -31,9 +32,16 @@ const EXT_BY_MIME: Record<AllowedAvatarMime, string> = {
  * `avatars/<user_id>/avatar.<ext>` in the `avatars` public bucket. Updates
  * `profiles.avatar_url` to the resulting public URL.
  *
- * Cropping happens client-side; this action only validates and persists.
+ * Cropping happens client-side; this action validates auth, size, MIME, and
+ * binary magic bytes before persisting.
  */
 export async function uploadAvatar(formData: FormData): Promise<ProfileActionResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: NOT_SIGNED_IN };
+
   const file = formData.get("file");
   if (!(file instanceof Blob)) {
     return { ok: false, error: INVALID_DATA };
@@ -44,25 +52,16 @@ export async function uploadAvatar(formData: FormData): Promise<ProfileActionRes
     return { ok: false, error: "Formato no soportado (jpg, png o webp)" };
   }
 
-  if (file.size > MAX_AVATAR_BYTES) {
+  if (file.size <= 0 || file.size > MAX_AVATAR_BYTES) {
     return { ok: false, error: "La imagen pesa más de 2 MB" };
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: NOT_SIGNED_IN };
+  if (!(await matchesImageMagicBytes(file, mime as AllowedAvatarMime))) {
+    return { ok: false, error: INVALID_DATA };
+  }
 
   const ext = EXT_BY_MIME[mime as AllowedAvatarMime];
   const path = `${user.id}/avatar.${ext}`;
-
-  // Best-effort cleanup: when switching format (jpg <-> webp), the old file
-  // would linger forever. Delete the other known extensions before uploading.
-  const otherExts = (Object.values(EXT_BY_MIME) as string[]).filter((e) => e !== ext);
-  if (otherExts.length > 0) {
-    await supabase.storage.from("avatars").remove(otherExts.map((e) => `${user.id}/avatar.${e}`));
-  }
 
   const { error: uploadError } = await supabase.storage
     .from("avatars")
@@ -80,6 +79,13 @@ export async function uploadAvatar(formData: FormData): Promise<ProfileActionRes
     .eq("id", user.id);
 
   if (updateError) return { ok: false, error: safeActionError("profile.avatar", updateError) };
+
+  // Best-effort cleanup of stale files with other extensions only after the
+  // new upload + DB update succeed so an upload error never erases the current avatar.
+  const otherExts = (Object.values(EXT_BY_MIME) as string[]).filter((e) => e !== ext);
+  if (otherExts.length > 0) {
+    await supabase.storage.from("avatars").remove(otherExts.map((e) => `${user.id}/avatar.${e}`));
+  }
 
   revalidatePath("/settings");
   revalidatePath("/library", "layout");
@@ -107,6 +113,7 @@ export async function removeAvatar(): Promise<ProfileActionResult> {
 }
 
 const DISPLAY_NAME_COOLDOWN_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type DisplayNameErrorKey =
   | "notSignedIn"
@@ -121,9 +128,9 @@ export type UpdateDisplayNameResult =
   | { ok: false; errorKey: DisplayNameErrorKey; nextChangeAt?: string };
 
 function addDays(iso: string, days: number): string {
-  const d = new Date(iso);
-  d.setDate(d.getDate() + days);
-  return d.toISOString();
+  const parsed = Date.parse(iso);
+  const base = Number.isNaN(parsed) ? Date.now() : parsed;
+  return new Date(base + days * DAY_MS).toISOString();
 }
 
 /**
@@ -254,6 +261,8 @@ export type SetProfilePublicResult =
  * refuse with "needHandleFirst" when none is set. Turning it off never blocks.
  */
 export async function setProfilePublic(isPublic: boolean): Promise<SetProfilePublicResult> {
+  if (typeof isPublic !== "boolean") return { ok: false, errorKey: "failed" };
+
   const supabase = await createClient();
   const {
     data: { user },

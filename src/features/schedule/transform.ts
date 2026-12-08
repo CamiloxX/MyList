@@ -1,3 +1,4 @@
+import { isValidIsoCalendarDate } from "@/lib/dates";
 import type { ScheduleDayBucket, ScheduleItem } from "./types";
 
 const BOGOTA_FORMATTER = new Intl.DateTimeFormat("en-CA", {
@@ -14,22 +15,21 @@ export function bogotaDateKey(date: Date): string {
 
 /** Adds `deltaDays` to an ISO `YYYY-MM-DD` calendar date via UTC arithmetic. */
 export function addDaysToIsoDate(dateKey: string, deltaDays: number): string {
-  const parts = dateKey.split("-").map((n) => Number.parseInt(n, 10));
-  const y = parts[0];
-  const m = parts[1];
-  const d = parts[2];
-  if (y === undefined || m === undefined || d === undefined) return dateKey;
-  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return dateKey;
-  const shifted = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  const year = shifted.getUTCFullYear();
-  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(shifted.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  if (!isValidIsoCalendarDate(dateKey) || !Number.isFinite(deltaDays)) return dateKey;
+  const year = Number.parseInt(dateKey.slice(0, 4), 10);
+  const month = Number.parseInt(dateKey.slice(5, 7), 10);
+  const day = Number.parseInt(dateKey.slice(8, 10), 10);
+  const shifted = new Date(Date.UTC(year, month - 1, day + Math.trunc(deltaDays)));
+  if (Number.isNaN(shifted.getTime())) return dateKey;
+  const outYear = String(shifted.getUTCFullYear()).padStart(4, "0");
+  const outMonth = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const outDay = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${outYear}-${outMonth}-${outDay}`;
 }
 
 /**
  * Formats an AniList fuzzy startDate (`{ year, month, day }`) into `YYYY-MM-DD`
- * when all three components are present.
+ * when all three components form a real calendar date.
  */
 export function formatFuzzyStartDate(
   startDate:
@@ -38,9 +38,15 @@ export function formatFuzzyStartDate(
     | undefined,
 ): string | null {
   if (!startDate?.year || !startDate.month || !startDate.day) return null;
-  const month = String(startDate.month).padStart(2, "0");
-  const day = String(startDate.day).padStart(2, "0");
-  return `${startDate.year}-${month}-${day}`;
+  if (
+    !Number.isInteger(startDate.year) ||
+    !Number.isInteger(startDate.month) ||
+    !Number.isInteger(startDate.day)
+  ) {
+    return null;
+  }
+  const candidate = `${String(startDate.year).padStart(4, "0")}-${String(startDate.month).padStart(2, "0")}-${String(startDate.day).padStart(2, "0")}`;
+  return isValidIsoCalendarDate(candidate) ? candidate : null;
 }
 
 function compareItemsChronologically(a: ScheduleItem, b: ScheduleItem): number {
@@ -75,6 +81,7 @@ export function bucketScheduleItems(
   const upcomingLater: ScheduleItem[] = [];
 
   for (const item of items) {
+    if (!isValidIsoCalendarDate(item.dateKey)) continue;
     if (item.dateKey < todayKey) continue;
     if (item.dateKey <= endKey) {
       const target = byDate.get(item.dateKey);
@@ -101,8 +108,10 @@ export function computeAiringWindowUnix(
   now: Date,
   bucketSeconds = 1800,
 ): { fromUnix: number; toUnix: number } {
-  const safeBucket = Math.max(60, Math.floor(bucketSeconds));
-  const nowSec = Math.floor(now.getTime() / 1000);
+  const safeMs = Number.isNaN(now.getTime()) ? Date.now() : now.getTime();
+  const safeBucketInput = Number.isFinite(bucketSeconds) ? bucketSeconds : 1800;
+  const safeBucket = Math.max(60, Math.floor(safeBucketInput));
+  const nowSec = Math.floor(safeMs / 1000);
   const bucketedNow = Math.floor(nowSec / safeBucket) * safeBucket;
   const fromUnix = bucketedNow - 3600;
   return { fromUnix, toUnix: fromUnix + 7 * 86400 };
@@ -118,7 +127,8 @@ export async function mapWithConcurrency<T, R>(
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   if (items.length === 0) return [];
-  const concurrency = Math.max(1, Math.min(Math.floor(limit), items.length));
+  const finiteLimit = Number.isFinite(limit) ? Math.floor(limit) : 1;
+  const concurrency = Math.max(1, Math.min(finiteLimit, items.length));
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 

@@ -3,8 +3,8 @@
 import { RotateCcwIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { useBadgeCelebrate } from "./badge-celebration-provider";
 import type { BadgeTier, BadgeWithStatus } from "../types";
+import { useBadgeCelebrate } from "./badge-celebration-provider";
 import { BadgeIcon } from "./badge-icon";
 
 const TIER_STYLES: Record<BadgeTier, string> = {
@@ -13,12 +13,20 @@ const TIER_STYLES: Record<BadgeTier, string> = {
   gold: "from-yellow-400/30 to-yellow-400/5 text-yellow-600 dark:text-yellow-400",
 };
 
+export function computeBadgeProgressPercent(current: number, target: number): number {
+  if (!Number.isFinite(current) || !Number.isFinite(target) || target <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((current / target) * 100)));
+}
+
 export function BadgeCard({ badge }: { badge: BadgeWithStatus }) {
   const t = useTranslations("badges");
   const format = useFormatter();
   const celebrate = useBadgeCelebrate();
-  const earned = badge.earnedAt != null;
-  const pct = Math.min(100, Math.round((badge.progress.current / badge.progress.target) * 100));
+  const earnedAt = badge.earnedAt;
+  const earnedDate = earnedAt != null ? new Date(earnedAt) : null;
+  const hasValidEarnedDate = earnedDate !== null && !Number.isNaN(earnedDate.getTime());
+  const earned = earnedAt != null;
+  const pct = computeBadgeProgressPercent(badge.progress.current, badge.progress.target);
 
   const replayUnlock = () => {
     if (!earned) return;
@@ -55,15 +63,19 @@ export function BadgeCard({ badge }: { badge: BadgeWithStatus }) {
 
       {earned ? (
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <p className="text-xs text-muted-foreground">
-            {t("earnedOn", {
-              date: format.dateTime(new Date(badge.earnedAt as string), {
-                year: "numeric",
-                month: "short",
-                day: "numeric",
-              }),
-            })}
-          </p>
+          {hasValidEarnedDate ? (
+            <p className="text-xs text-muted-foreground">
+              {t("earnedOn", {
+                date: format.dateTime(earnedDate, {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                }),
+              })}
+            </p>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={replayUnlock}
@@ -75,7 +87,14 @@ export function BadgeCard({ badge }: { badge: BadgeWithStatus }) {
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            role="progressbar"
+            aria-label={badge.name}
+            aria-valuenow={Math.max(0, badge.progress.current)}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(0, badge.progress.target)}
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+          >
             <div
               className="h-full rounded-full bg-primary transition-all"
               style={{ width: `${pct}%` }}

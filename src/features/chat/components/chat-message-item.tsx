@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Avatar } from "@/components/avatar";
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { isStaleDeploymentError } from "@/features/auth/utils";
 import { cn } from "@/lib/utils";
 import { banUser, deleteChatMessage, muteUser, unrestrictUser } from "../actions";
 import type { ChatMessageListItem } from "../types";
@@ -26,6 +27,7 @@ type Props = {
 
 export function ChatMessageItem({ message, viewerId, viewerIsAdmin }: Props) {
   const t = useTranslations("chat");
+  const tRoot = useTranslations();
   const format = useFormatter();
   const [isPending, startTransition] = useTransition();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -43,9 +45,18 @@ export function ChatMessageItem({ message, viewerId, viewerIsAdmin }: Props) {
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, successKey: string) => {
     setMenuOpen(false);
     startTransition(async () => {
-      const result = await fn();
-      if (result.ok) toast.success(t(successKey));
-      else toast.error(result.error ?? "");
+      try {
+        const result = await fn();
+        if (result.ok) toast.success(t(successKey));
+        else toast.error(result.error ?? "");
+      } catch (err) {
+        if (isStaleDeploymentError(err)) {
+          toast.info(tRoot("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        toast.error(tRoot("auth.errors.networkError"));
+      }
     });
   };
 

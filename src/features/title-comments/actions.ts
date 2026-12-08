@@ -67,12 +67,17 @@ export async function editComment(input: CommentEditInput): Promise<CommentActio
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: NOT_SIGNED_IN };
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("title_comments")
     .update({ body_md: parsed.data.body, edited_at: new Date().toISOString() })
-    .eq("id", parsed.data.commentId);
+    .eq("id", parsed.data.commentId)
+    .eq("user_id", user.id)
+    .is("deleted_at", null)
+    .select("id")
+    .maybeSingle();
 
   if (error) return { ok: false, error: safeActionError("title-comments.edit", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
   revalidatePath("/library", "layout");
   return { ok: true };
 }
@@ -87,8 +92,14 @@ export async function deleteComment(commentId: string): Promise<CommentActionRes
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: NOT_SIGNED_IN };
 
-  const { error } = await supabase.from("title_comments").delete().eq("id", parsedId.data);
+  const { data, error } = await supabase
+    .from("title_comments")
+    .delete()
+    .eq("id", parsedId.data)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("title-comments.delete", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
 
   revalidatePath("/library", "layout");
   return { ok: true };

@@ -2,7 +2,7 @@
 
 import { CheckIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { updateFeaturedBadges } from "../actions";
@@ -30,13 +30,31 @@ export function FeaturedBadgesCard({
   const t = useTranslations("badges");
   const [, startTransition] = useTransition();
 
-  const earnedIds = new Set(earned.map((b) => b.id));
-  const initial = initialFeatured.filter((id) => earnedIds.has(id)).slice(0, MAX_FEATURED_BADGES);
+  const initial = useMemo(() => {
+    const earnedIds = new Set(earned.map((b) => b.id));
+    return initialFeatured.filter((id) => earnedIds.has(id)).slice(0, MAX_FEATURED_BADGES);
+  }, [earned, initialFeatured]);
 
   const [selected, setSelected] = useState<string[]>(initial);
   const desiredRef = useRef<string[]>(initial); // latest selection the user wants
   const savedRef = useRef<string[]>(initial); // last selection persisted OK
   const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!savingRef.current) {
+      desiredRef.current = initial;
+      savedRef.current = initial;
+      setSelected(initial);
+    }
+  }, [initial]);
 
   const flush = () => {
     if (savingRef.current) return; // a save is in flight; it re-checks on finish
@@ -46,6 +64,7 @@ export function FeaturedBadgesCard({
     startTransition(async () => {
       const result = await updateFeaturedBadges(toSave);
       savingRef.current = false;
+      if (!mountedRef.current) return;
       if (result.ok) {
         savedRef.current = toSave;
         // The user changed the selection while this save was running — send it.

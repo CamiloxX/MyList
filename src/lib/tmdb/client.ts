@@ -18,11 +18,26 @@ export type TmdbFetchOptions = {
   timeoutMs?: number;
 };
 
+function getTmdbRetryDelayMs(response: Response | null): number {
+  const retryAfter = response?.headers.get("retry-after");
+  if (retryAfter) {
+    const seconds = Number.parseInt(retryAfter, 10);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 1500);
+    }
+  }
+  return 350;
+}
+
 /**
  * Fetches a TMDB API endpoint with the configured API key.
  * Throws on non-2xx responses with a descriptive message.
  */
 export async function tmdbFetch<T>(path: string, options: TmdbFetchOptions = {}): Promise<T> {
+  if (!path.startsWith("/") || path.includes("?") || path.includes("#") || path.includes("\\")) {
+    throw new Error("Invalid TMDB request path");
+  }
+
   const url = new URL(`${TMDB_BASE_URL}${path}`);
   // Defense-in-depth against a user-controlled `path` (e.g. an unvalidated
   // source_id with "../" or "?"): reject anything that escapes the TMDB v3 host
@@ -40,16 +55,49 @@ export async function tmdbFetch<T>(path: string, options: TmdbFetchOptions = {})
     }
   }
 
-  const response = await fetch(url.toString(), {
-    signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const cachedInit: RequestInit = {
     next:
       options.revalidate === false ? { revalidate: 0 } : { revalidate: options.revalidate ?? 3600 },
-  });
+  };
 
-  if (!response.ok) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response: Response | null = null;
+    try {
+      const cacheInit: RequestInit = attempt === 0 ? cachedInit : { cache: "no-store" };
+      response = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(timeoutMs),
+        ...cacheInit,
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, getTmdbRetryDelayMs(null)));
+        continue;
+      }
+      throw error instanceof Error ? error : new Error("TMDB network request failed");
+    }
+
+    if (response.ok) {
+      try {
+        return (await response.json()) as T;
+      } catch {
+        throw new Error("TMDB returned invalid JSON payload");
+      }
+    }
+
+    if ((response.status === 429 || response.status >= 500) && attempt === 0) {
+      const delayMs = getTmdbRetryDelayMs(response);
+      await response.body?.cancel().catch(() => undefined);
+      lastError = new Error(`TMDB request failed (${response.status} ${response.statusText})`);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      continue;
+    }
+
     const body = await response.text().catch(() => "");
     throw new Error(`TMDB request failed (${response.status} ${response.statusText}): ${body}`);
   }
 
-  return (await response.json()) as T;
+  throw lastError instanceof Error ? lastError : new Error("TMDB request failed after retry");
 }

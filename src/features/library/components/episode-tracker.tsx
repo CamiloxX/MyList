@@ -34,6 +34,7 @@ export function EpisodeTracker({
 
   const commit = (count: number) => {
     const clamped = total != null ? Math.min(Math.max(0, count), total) : Math.max(0, count);
+    setInputValue(String(clamped));
     startTransition(async () => {
       setOptimisticCount(clamped);
       const result = await setEpisodesWatched({ mediaItemId, count: clamped });

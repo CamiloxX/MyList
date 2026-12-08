@@ -11,11 +11,11 @@ import {
   TrophyIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { signOut } from "@/features/auth/actions";
-import { Link } from "@/i18n/navigation";
+import { Link, usePathname } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
@@ -36,7 +36,13 @@ const ROW =
  */
 export function NavMore() {
   const t = useTranslations();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close overflow popover when route changes
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -46,15 +52,30 @@ export function NavMore() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-44 p-1.5">
         <div className="flex flex-col">
-          {ITEMS.map(({ href, labelKey, Icon }) => (
-            <Link key={href} href={href} onClick={() => setOpen(false)} className={ROW}>
-              <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              {t(`nav.${labelKey}`)}
-            </Link>
-          ))}
+          {ITEMS.map(({ href, labelKey, Icon }) => {
+            const isActive = pathname === href || pathname.startsWith(`${href}/`);
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={() => setOpen(false)}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(ROW, isActive && "bg-primary/10 text-primary")}
+              >
+                <Icon
+                  className={cn(
+                    "size-4 shrink-0",
+                    isActive ? "text-primary" : "text-muted-foreground",
+                  )}
+                  aria-hidden
+                />
+                {t(`nav.${labelKey}`)}
+              </Link>
+            );
+          })}
           <div className="my-1 h-px bg-border" />
           <form action={signOut}>
-            <button type="submit" className={cn(ROW, "text-left")}>
+            <button type="submit" onClick={() => setOpen(false)} className={cn(ROW, "text-left")}>
               <LogOutIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               {t("app.signOut")}
             </button>

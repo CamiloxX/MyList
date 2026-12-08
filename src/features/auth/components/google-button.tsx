@@ -25,8 +25,13 @@ export function GoogleButton({ label }: { label?: string }) {
           toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.googleConnect"));
           return;
         }
+        const target = new URL(result.redirectTo, window.location.origin);
+        if (target.protocol !== "https:" && target.protocol !== "http:") {
+          toast.error(t("auth.errors.googleConnect"));
+          return;
+        }
         // External navigation to Google's consent screen.
-        window.location.href = result.redirectTo;
+        window.location.href = target.toString();
       } catch (error) {
         if (isStaleDeploymentError(error)) {
           toast.info(t("auth.errors.appUpdatedReloading"));

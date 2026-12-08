@@ -5,8 +5,11 @@ import { z } from "zod";
 import { evaluateAndPersist } from "@/features/badges/evaluator";
 import type { BadgeDefinition } from "@/features/badges/types";
 import { getAnilistStreamingProviders } from "@/lib/anilist/streaming";
+import { bogotaDateIso } from "@/lib/dates";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
+import type { WatchProvidersForTitle } from "@/lib/tmdb/discover";
 import {
   getTmdbSeasonEpisodes,
   getTmdbTvAiringStatus,
@@ -39,6 +42,26 @@ type MediaStatus = Database["public"]["Enums"]["media_status"];
 
 const statusSchema = z.enum(["watching", "watched", "pending", "dropped"]);
 const idSchema = z.string().uuid();
+const LOCALES = ["es", "en"] as const;
+
+function revalidateAppPath(path: string) {
+  revalidatePath(path);
+  for (const locale of LOCALES) {
+    revalidatePath(`/${locale}${path}`);
+  }
+}
+
+function revalidateLibraryMutation(mediaItemId?: string) {
+  if (mediaItemId) {
+    revalidateAppPath(`/library/${mediaItemId}`);
+  }
+  revalidateAppPath("/library");
+  revalidateAppPath("/month");
+  revalidateAppPath("/year");
+  revalidateAppPath("/stats");
+  revalidateAppPath("/schedule");
+  revalidateAppPath("/discover");
+}
 
 /**
  * Whether a TV/anime title is currently airing (or returning with more
@@ -57,7 +80,8 @@ async function isCurrentlyAiring(source: string, kind: string, sourceId: string)
 /**
  * Adds a TMDB or AniList item to the current user's library.
  * Idempotent via the unique (user_id, source, source_id, kind) constraint:
- * a second call updates metadata in place rather than creating a duplicate.
+ * a second call updates metadata in place without overwriting user status or
+ * episode-notification preferences.
  */
 export async function addToLibrary(input: AddToLibraryInput): Promise<LibraryActionResult> {
   const parsed = addToLibrarySchema.safeParse(input);
@@ -73,40 +97,78 @@ export async function addToLibrary(input: AddToLibraryInput): Promise<LibraryAct
     return { ok: false, error: "Inicia sesión primero" };
   }
 
-  // Auto-enable new-episode notifications when adding a still-airing series or
-  // anime, so the user starts getting alerts without an extra step.
-  const notifyEpisodes = await isCurrentlyAiring(
-    parsed.data.source,
-    parsed.data.kind,
-    parsed.data.sourceId,
-  );
+  const metadataPatch = {
+    title: parsed.data.title,
+    original_title: parsed.data.originalTitle ?? null,
+    poster_url: parsed.data.posterUrl ?? null,
+    year: parsed.data.year ?? null,
+    runtime_minutes: parsed.data.runtimeMinutes ?? null,
+    episode_count: parsed.data.episodeCount ?? null,
+    genres: parsed.data.genres as Json,
+    raw_metadata: (parsed.data.rawMetadata ?? null) as Json,
+  };
 
-  const { error } = await supabase.from("media_items").upsert(
-    {
+  const { data: existing, error: lookupError } = await supabase
+    .from("media_items")
+    .select("id")
+    .eq("user_id", user.id)
+    .eq("source", parsed.data.source)
+    .eq("source_id", parsed.data.sourceId)
+    .eq("kind", parsed.data.kind)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { ok: false, error: lookupError.message };
+  }
+
+  if (existing) {
+    const { error: updateError } = await supabase
+      .from("media_items")
+      .update(metadataPatch)
+      .eq("id", existing.id);
+    if (updateError) {
+      return { ok: false, error: updateError.message };
+    }
+  } else {
+    // Auto-enable new-episode notifications when adding a still-airing series or
+    // anime, so the user starts getting alerts without an extra step.
+    const notifyEpisodes = await isCurrentlyAiring(
+      parsed.data.source,
+      parsed.data.kind,
+      parsed.data.sourceId,
+    );
+
+    const { error: insertError } = await supabase.from("media_items").insert({
       user_id: user.id,
       source: parsed.data.source,
       source_id: parsed.data.sourceId,
       kind: parsed.data.kind,
-      title: parsed.data.title,
-      original_title: parsed.data.originalTitle ?? null,
-      poster_url: parsed.data.posterUrl ?? null,
-      year: parsed.data.year ?? null,
-      runtime_minutes: parsed.data.runtimeMinutes ?? null,
-      episode_count: parsed.data.episodeCount ?? null,
-      genres: parsed.data.genres as Json,
-      raw_metadata: (parsed.data.rawMetadata ?? null) as Json,
+      ...metadataPatch,
       status: "pending",
       notify_episodes: notifyEpisodes,
-    },
-    { onConflict: "user_id,source,source_id,kind" },
-  );
+    });
 
-  if (error) {
-    return { ok: false, error: error.message };
+    if (insertError) {
+      // Handle concurrent duplicate insert gracefully by updating metadata only.
+      if (insertError.code === "23505") {
+        const { error: raceUpdateError } = await supabase
+          .from("media_items")
+          .update(metadataPatch)
+          .eq("user_id", user.id)
+          .eq("source", parsed.data.source)
+          .eq("source_id", parsed.data.sourceId)
+          .eq("kind", parsed.data.kind);
+        if (raceUpdateError) {
+          return { ok: false, error: raceUpdateError.message };
+        }
+      } else {
+        return { ok: false, error: insertError.message };
+      }
+    }
   }
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath("/library");
+  revalidateLibraryMutation(existing?.id);
   return { ok: true, newBadges };
 }
 
@@ -151,7 +213,8 @@ export async function updateLibraryStatus(
   }
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath("/library");
+  revalidateLibraryMutation(parsedId.data);
+  revalidateAppPath("/badges");
   return { ok: true, data: updatedItem, newBadges };
 }
 
@@ -186,7 +249,8 @@ export async function setNotifyEpisodes(
     return { ok: false, error: error.message };
   }
 
-  revalidatePath(`/library/${parsedId.data}`);
+  revalidateAppPath(`/library/${parsedId.data}`);
+  revalidateAppPath("/schedule");
   return { ok: true };
 }
 
@@ -200,13 +264,20 @@ export async function removeFromLibrary(id: string): Promise<LibraryActionResult
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Inicia sesión primero" };
+  }
+
   const { error } = await supabase.from("media_items").delete().eq("id", parsedId.data);
 
   if (error) {
     return { ok: false, error: error.message };
   }
 
-  revalidatePath("/library");
+  revalidateLibraryMutation(parsedId.data);
   return { ok: true };
 }
 
@@ -255,9 +326,8 @@ export async function addWatchEntry(
     .eq("status", "pending");
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath(`/library/${parsed.data.mediaItemId}`);
-  revalidatePath("/library");
-  revalidatePath("/month");
+  revalidateLibraryMutation(parsed.data.mediaItemId);
+  revalidateAppPath("/badges");
   return { ok: true, data: { id: inserted.id }, newBadges };
 }
 
@@ -275,14 +345,24 @@ export async function removeWatchEntry(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.from("watch_entries").delete().eq("id", parsedId.data);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: "Inicia sesión primero" };
+  }
+
+  const { error } = await supabase
+    .from("watch_entries")
+    .delete()
+    .eq("id", parsedId.data)
+    .eq("media_item_id", parsedMediaId.data);
 
   if (error) {
     return { ok: false, error: error.message };
   }
 
-  revalidatePath(`/library/${parsedMediaId.data}`);
-  revalidatePath("/month");
+  revalidateLibraryMutation(parsedMediaId.data);
   return { ok: true };
 }
 
@@ -371,21 +451,20 @@ export async function setTvSeasonEpisodeProgress(input: {
   ]);
 
   const seasonFromTmdb = seasons?.find((s) => s.season_number === parsed.data.seasonNumber);
-  const seasonCap =
-    parsed.data.seasonTotalEpisodes > 0
-      ? parsed.data.seasonTotalEpisodes
-      : (seasonFromTmdb?.episode_count ?? 0);
-  const clamped =
-    seasonCap > 0 ? Math.min(parsed.data.watchedCount, seasonCap) : parsed.data.watchedCount;
+  const tmdbSeasonCount = seasonFromTmdb?.episode_count ?? 0;
+  // Prefer authoritative TMDB episode_count when available so stale/spoofed
+  // client totals cannot mark an incomplete season as watched.
+  const seasonCap = tmdbSeasonCount > 0 ? tmdbSeasonCount : parsed.data.seasonTotalEpisodes;
+  const clamped = seasonCap > 0 ? Math.min(parsed.data.watchedCount, seasonCap) : 0;
 
   const watchedSeasonNumbers = new Set<number>(
     (existingEntries ?? []).map((r) => r.season_number).filter((n): n is number => n !== null),
   );
 
-  const isSeasonComplete = seasonCap > 0 ? clamped >= seasonCap : clamped > 0;
+  const isSeasonComplete = seasonCap > 0 && clamped >= seasonCap;
   if (isSeasonComplete) {
     if (!watchedSeasonNumbers.has(parsed.data.seasonNumber)) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = bogotaDateIso();
       const { error: insertErr } = await supabase.from("watch_entries").insert({
         user_id: user.id,
         media_item_id: item.id,
@@ -413,11 +492,17 @@ export async function setTvSeasonEpisodeProgress(input: {
   }
   const nextRawMeta = writeSeasonProgressToMetadata(item.raw_metadata, seasonProgress);
 
+  const normalizedSeasons =
+    seasons && seasons.length > 0
+      ? seasons.map((s) =>
+          s.season_number === parsed.data.seasonNumber && (s.episode_count ?? 0) <= 0
+            ? { ...s, episode_count: seasonCap }
+            : s,
+        )
+      : [{ season_number: parsed.data.seasonNumber, episode_count: seasonCap }];
+
   const { totalEpisodes, watchedEpisodes, allSeasonsComplete } = computeTvTotalProgress({
-    seasons:
-      seasons && seasons.length > 0
-        ? seasons
-        : [{ season_number: parsed.data.seasonNumber, episode_count: seasonCap }],
+    seasons: normalizedSeasons,
     watchedSeasonNumbers,
     seasonProgress,
   });
@@ -449,9 +534,7 @@ export async function setTvSeasonEpisodeProgress(input: {
   if (updateError) return { ok: false, error: updateError.message };
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath(`/library/${item.id}`);
-  revalidatePath("/library");
-  revalidatePath("/month");
+  revalidateLibraryMutation(item.id);
   return {
     ok: true,
     data: {
@@ -469,7 +552,8 @@ export async function setTvSeasonEpisodeProgress(input: {
  * an entry it is left alone and we report success — the UI is "is the season
  * checked or not", not "how many times have you watched it".
  *
- * Auto-bumps the parent media_item to "watching" if it was still "pending".
+ * Syncs `episodes_watched` and updates `status` ("watching" or "watched" when
+ * all populated seasons are complete, preserving manual "dropped").
  */
 export async function markSeasonWatched(input: {
   mediaItemId: string;
@@ -493,7 +577,7 @@ export async function markSeasonWatched(input: {
     .maybeSingle();
 
   if (!existing) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = bogotaDateIso();
     const { error } = await supabase.from("watch_entries").insert({
       user_id: user.id,
       media_item_id: parsed.data.mediaItemId,
@@ -501,7 +585,45 @@ export async function markSeasonWatched(input: {
       season_number: parsed.data.seasonNumber,
     });
     if (error) return { ok: false, error: error.message };
+  }
 
+  const { data: item } = await supabase
+    .from("media_items")
+    .select("source_id, kind, source, status, raw_metadata")
+    .eq("id", parsed.data.mediaItemId)
+    .maybeSingle();
+
+  if (item && item.source === "tmdb" && item.kind === "tv") {
+    const [{ data: allSeasonEntries }, seasons] = await Promise.all([
+      supabase
+        .from("watch_entries")
+        .select("season_number")
+        .eq("media_item_id", parsed.data.mediaItemId)
+        .not("season_number", "is", null),
+      getTmdbTvSeasons(item.source_id),
+    ]);
+    const watchedSet = new Set<number>(
+      (allSeasonEntries ?? []).map((r) => r.season_number).filter((n): n is number => n !== null),
+    );
+    const seasonProgress = readSeasonProgressMap(item.raw_metadata);
+    const { totalEpisodes, watchedEpisodes, allSeasonsComplete } = computeTvTotalProgress({
+      seasons: seasons ?? [],
+      watchedSeasonNumbers: watchedSet,
+      seasonProgress,
+    });
+    const prevStatus = item.status as MediaStatus;
+    let nextStatus = prevStatus;
+    if (prevStatus !== "dropped") {
+      nextStatus = allSeasonsComplete ? "watched" : "watching";
+    }
+    const patch: Database["public"]["Tables"]["media_items"]["Update"] = {
+      episodes_watched: watchedEpisodes,
+      status: nextStatus,
+    };
+    if (totalEpisodes > 0) patch.episode_count = totalEpisodes;
+    if (nextStatus === "watched") patch.notify_episodes = false;
+    await supabase.from("media_items").update(patch).eq("id", parsed.data.mediaItemId);
+  } else if (item && item.status === "pending") {
     await supabase
       .from("media_items")
       .update({ status: "watching" })
@@ -510,15 +632,14 @@ export async function markSeasonWatched(input: {
   }
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath(`/library/${parsed.data.mediaItemId}`);
-  revalidatePath("/library");
-  revalidatePath("/month");
+  revalidateLibraryMutation(parsed.data.mediaItemId);
   return { ok: true, newBadges };
 }
 
 /**
- * Removes ALL watch_entries for a given (media, season) pair and clears any
- * partial per-episode progress stored for that season.
+ * Removes ALL watch_entries for a given (media, season) pair, clears any
+ * partial per-episode progress stored for that season, and syncs
+ * `episodes_watched` and `status`.
  */
 export async function unmarkSeasonWatched(input: {
   mediaItemId: string;
@@ -528,6 +649,11 @@ export async function unmarkSeasonWatched(input: {
   if (!parsed.success) return { ok: false, error: "Datos inválidos" };
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: "Inicia sesión primero" };
+
   const { error } = await supabase
     .from("watch_entries")
     .delete()
@@ -538,7 +664,7 @@ export async function unmarkSeasonWatched(input: {
 
   const { data: item } = await supabase
     .from("media_items")
-    .select("source_id, raw_metadata")
+    .select("source_id, status, raw_metadata")
     .eq("id", parsed.data.mediaItemId)
     .maybeSingle();
 
@@ -557,32 +683,39 @@ export async function unmarkSeasonWatched(input: {
     const watchedSet = new Set<number>(
       (remainingEntries ?? []).map((r) => r.season_number).filter((n): n is number => n !== null),
     );
-    const { watchedEpisodes } = computeTvTotalProgress({
+    const { watchedEpisodes, allSeasonsComplete } = computeTvTotalProgress({
       seasons: seasons ?? [],
       watchedSeasonNumbers: watchedSet,
       seasonProgress,
     });
+    const prevStatus = item.status as MediaStatus;
+    let nextStatus = prevStatus;
+    if (prevStatus !== "dropped") {
+      if (watchedEpisodes === 0 && watchedSet.size === 0) nextStatus = "pending";
+      else if (allSeasonsComplete) nextStatus = "watched";
+      else nextStatus = "watching";
+    }
     await supabase
       .from("media_items")
-      .update({ raw_metadata: nextRawMeta as Json, episodes_watched: watchedEpisodes })
+      .update({
+        raw_metadata: nextRawMeta as Json,
+        episodes_watched: watchedEpisodes,
+        status: nextStatus,
+      })
       .eq("id", parsed.data.mediaItemId);
   }
 
-  revalidatePath(`/library/${parsed.data.mediaItemId}`);
-  revalidatePath("/library");
-  revalidatePath("/month");
+  revalidateLibraryMutation(parsed.data.mediaItemId);
   return { ok: true };
 }
 
 /**
  * Sets how many episodes of an anime the user has watched. Anime-only: TV uses
  * per-season tracking and movies have no episodes. Clamps to [0, episode_count]
- * when the total is known; auto-manages status (0 → pending, total → watched,
- * otherwise watching) but never clobbers a manual "dropped". On completion it
- * inserts exactly ONE watch_entry (if none exists) so the anime shows up once in
- * stats/activity — they count watch_entries. Decrementing below the total leaves
- * that completion entry in place: the user did watch it, and removing it would
- * corrupt streak history.
+ * when a positive total is known; auto-manages status (0 → pending, total →
+ * watched, otherwise watching) without clobbering manual "dropped". On
+ * completion it inserts one watch_entry (if none exists) using Colombia local
+ * date so stats/streaks align with user_activity.
  */
 export async function setEpisodesWatched(
   input: SetEpisodesWatchedInput,
@@ -606,19 +739,28 @@ export async function setEpisodesWatched(
   if (item.kind !== "anime") return { ok: false, error: "Solo disponible para anime" };
 
   const total = item.episode_count;
-  const next = total != null ? Math.min(parsed.data.count, total) : parsed.data.count;
+  const hasPositiveTotal = total != null && total > 0;
+  const next = hasPositiveTotal ? Math.min(parsed.data.count, total) : parsed.data.count;
 
   const prevStatus = item.status as MediaStatus;
   let nextStatus: MediaStatus = prevStatus;
   if (prevStatus !== "dropped") {
     if (next === 0) nextStatus = "pending";
-    else if (total != null && next === total) nextStatus = "watched";
+    else if (hasPositiveTotal && next === total) nextStatus = "watched";
     else nextStatus = "watching";
+  }
+
+  const updatePatch: Database["public"]["Tables"]["media_items"]["Update"] = {
+    episodes_watched: next,
+    status: nextStatus,
+  };
+  if (nextStatus === "watched") {
+    updatePatch.notify_episodes = false;
   }
 
   const { error: updateError } = await supabase
     .from("media_items")
-    .update({ episodes_watched: next, status: nextStatus })
+    .update(updatePatch)
     .eq("id", parsed.data.mediaItemId);
   if (updateError) return { ok: false, error: updateError.message };
 
@@ -630,19 +772,23 @@ export async function setEpisodesWatched(
       .limit(1)
       .maybeSingle();
     if (!existing) {
-      const today = new Date().toISOString().slice(0, 10);
-      await supabase.from("watch_entries").insert({
+      const today = bogotaDateIso();
+      const { error: entryErr } = await supabase.from("watch_entries").insert({
         user_id: user.id,
         media_item_id: parsed.data.mediaItemId,
         watched_on: today,
       });
+      if (entryErr) {
+        console.warn(
+          "[setEpisodesWatched] Failed inserting completion watch entry:",
+          entryErr.message,
+        );
+      }
     }
   }
 
   const newBadges = await evaluateAndPersist(supabase, user.id);
-  revalidatePath(`/library/${parsed.data.mediaItemId}`);
-  revalidatePath("/library");
-  revalidatePath("/month");
+  revalidateLibraryMutation(parsed.data.mediaItemId);
   return { ok: true, data: { episodesWatched: next, status: nextStatus }, newBadges };
 }
 
@@ -651,11 +797,6 @@ type MediaItemRow = Database["public"]["Tables"]["media_items"]["Row"];
 /**
  * Picks a random pending media item from the current user's library.
  * Used by the "¿Qué veo hoy?" / "What should I watch?" feature on /library.
- *
- * Pool size is small in practice (user's pending list), so we fetch all
- * candidate rows and pick one client-side rather than relying on a
- * Postgres function. Pass `excludeId` to avoid re-suggesting the same
- * title when the user re-rolls.
  */
 export async function pickRandomPendingMediaItem(
   excludeId?: string,
@@ -666,25 +807,30 @@ export async function pickRandomPendingMediaItem(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Inicia sesión primero" };
 
-  let query = supabase
-    .from("media_items")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("status", "pending");
+  const parsedExclude = excludeId ? idSchema.safeParse(excludeId) : null;
+  const excludeUuid = parsedExclude?.success ? parsedExclude.data : null;
 
-  if (excludeId) {
-    const parsedExclude = idSchema.safeParse(excludeId);
-    if (parsedExclude.success) {
-      query = query.neq("id", parsedExclude.data);
-    }
+  try {
+    const rows = await fetchAllRows<MediaItemRow>((from, to) => {
+      let query = supabase
+        .from("media_items")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("status", "pending");
+      if (excludeUuid) {
+        query = query.neq("id", excludeUuid);
+      }
+      return query.order("id", { ascending: true }).range(from, to) as unknown as PromiseLike<{
+        data: MediaItemRow[] | null;
+        error: { message: string } | null;
+      }>;
+    });
+    if (rows.length === 0) return { ok: true, item: null };
+    const picked = rows[Math.floor(Math.random() * rows.length)] ?? null;
+    return { ok: true, item: picked };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
-
-  const { data, error } = await query;
-  if (error) return { ok: false, error: error.message };
-  if (!data || data.length === 0) return { ok: true, item: null };
-
-  const picked = data[Math.floor(Math.random() * data.length)] ?? null;
-  return { ok: true, item: picked };
 }
 
 /** Anime providers we prefer when AniList lists several (in priority order). */
@@ -692,13 +838,7 @@ const PREFERRED_ANIME_PROVIDERS = ["crunchyroll", "netflix", "amazon prime video
 
 /**
  * Maps a streaming-provider name to a deep search URL on that platform's own
- * site, or null when we have no reliable URL pattern for it. Returning null
- * lets the caller fall back to a "where to watch" listing instead of guessing
- * a URL that would land nowhere useful.
- *
- * Substring matching is intentional: TMDB/Jikan report names like "Amazon
- * Prime Video" or "Disney Plus", and Star+ merged into Disney+ in Latin
- * America so both resolve to Disney+.
+ * site, or null when we have no reliable URL pattern for it.
  */
 function platformSearchUrl(providerName: string, title: string): string | null {
   const name = providerName.toLowerCase();
@@ -715,11 +855,76 @@ function platformSearchUrl(providerName: string, title: string): string | null {
   return null;
 }
 
+type PrefetchedWatchProviders =
+  | { type: "tmdb"; data: WatchProvidersForTitle }
+  | { type: "anime"; items: Array<{ name: string; url: string }> }
+  | null;
+
+/**
+ * Computes the best "watch now" URL from an already-fetched item and optional
+ * provider payload so detail pages avoid duplicate Supabase and TMDB/AniList
+ * requests.
+ */
+export async function resolveMediaWatchUrl(
+  item: { source: string; source_id: string; kind: string; title: string },
+  prefetchedProviders?: PrefetchedWatchProviders,
+): Promise<string> {
+  const justWatchFallback = `https://www.justwatch.com/co/buscar?q=${encodeURIComponent(item.title)}`;
+
+  if (item.source === "tmdb" && (item.kind === "movie" || item.kind === "tv")) {
+    try {
+      let providers: WatchProvidersForTitle | null = null;
+      if (prefetchedProviders !== undefined) {
+        providers = prefetchedProviders?.type === "tmdb" ? prefetchedProviders.data : null;
+      } else {
+        const numericId = Number.parseInt(item.source_id, 10);
+        if (Number.isFinite(numericId) && numericId > 0) {
+          const { getWatchProvidersForTitle } = await import("@/lib/tmdb/discover");
+          providers = await getWatchProvidersForTitle(numericId, item.kind, "CO");
+        }
+      }
+
+      if (providers) {
+        for (const p of providers.flatrate) {
+          const url = platformSearchUrl(p.provider_name, item.title);
+          if (url) return url;
+        }
+        if (providers.link) return providers.link;
+      }
+    } catch (e) {
+      console.warn("[getMediaWatchUrl] Failed to fetch TMDB watch providers:", e);
+    }
+    return justWatchFallback;
+  }
+
+  if (item.source === "anilist" && item.kind === "anime") {
+    try {
+      const entries =
+        prefetchedProviders !== undefined
+          ? prefetchedProviders?.type === "anime"
+            ? prefetchedProviders.items
+            : []
+          : await getAnilistStreamingProviders(item.source_id);
+      if (entries.length > 0) {
+        const preferred = entries.find((p) =>
+          PREFERRED_ANIME_PROVIDERS.includes(p.name.toLowerCase()),
+        );
+        const chosen = preferred ?? entries[0];
+        if (chosen?.url) return chosen.url;
+      }
+    } catch (e) {
+      console.warn("[getMediaWatchUrl] Failed to fetch AniList streaming info:", e);
+    }
+    return justWatchFallback;
+  }
+
+  return justWatchFallback;
+}
+
 /**
  * Resolves the best "watch now" URL for a media item, preferring a direct deep
  * link into the streaming platform. When no platform can be addressed directly
- * we fall back to TMDB's where-to-watch page (accurate, lists every provider)
- * and finally to a JustWatch search — never a plain Google search.
+ * we fall back to TMDB's where-to-watch page and finally to a JustWatch search.
  */
 export async function getMediaWatchUrl(id: string): Promise<string> {
   const parsedId = idSchema.safeParse(id);
@@ -738,51 +943,5 @@ export async function getMediaWatchUrl(id: string): Promise<string> {
     throw new Error("Item no encontrado");
   }
 
-  // JustWatch search for Colombia — the last-resort destination that still
-  // lists where the title is available, instead of a generic web search.
-  const justWatchFallback = `https://www.justwatch.com/co/buscar?q=${encodeURIComponent(item.title)}`;
-
-  if (item.source === "tmdb") {
-    try {
-      const { getWatchProvidersForTitle } = await import("@/lib/tmdb/discover");
-      const providers = await getWatchProvidersForTitle(
-        Number.parseInt(item.source_id, 10),
-        item.kind as "movie" | "tv",
-        "CO",
-      );
-
-      if (providers) {
-        // Providers come sorted by TMDB display priority. Return the first one
-        // we can deep-link into directly rather than only checking flatrate[0].
-        for (const p of providers.flatrate) {
-          const url = platformSearchUrl(p.provider_name, item.title);
-          if (url) return url;
-        }
-        // No deep-linkable provider, but TMDB's page lists them all with
-        // working JustWatch redirects — better than guessing.
-        if (providers.link) return providers.link;
-      }
-    } catch (e) {
-      console.warn("[getMediaWatchUrl] Failed to fetch TMDB watch providers:", e);
-    }
-    return justWatchFallback;
-  }
-
-  if (item.source === "anilist") {
-    try {
-      const entries = await getAnilistStreamingProviders(item.source_id);
-      if (entries.length > 0) {
-        const preferred = entries.find((p) =>
-          PREFERRED_ANIME_PROVIDERS.includes(p.name.toLowerCase()),
-        );
-        const chosen = preferred ?? entries[0];
-        if (chosen?.url) return chosen.url;
-      }
-    } catch (e) {
-      console.warn("[getMediaWatchUrl] Failed to fetch AniList streaming info:", e);
-    }
-    return justWatchFallback;
-  }
-
-  return justWatchFallback;
+  return resolveMediaWatchUrl(item);
 }

@@ -2,7 +2,7 @@
 
 import { CheckIcon, ListPlusIcon, Loader2Icon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,20 +37,57 @@ export function AddToListButton({
   variant?: "button" | "icon";
 }) {
   const t = useTranslations("lists");
+  const tErrors = useTranslations("errors");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<ListMembership[] | null>(initialLists ?? null);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [newName, setNewName] = useState("");
   const [isPending, startTransition] = useTransition();
+  const mountedRef = useRef(true);
+  const prevMediaIdRef = useRef(mediaItemId);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (initialLists !== undefined) {
+      setLists(initialLists);
+      setLoadError(false);
+    } else if (prevMediaIdRef.current !== mediaItemId) {
+      setLists(null);
+      setLoadError(false);
+    }
+    prevMediaIdRef.current = mediaItemId;
+  }, [initialLists, mediaItemId]);
+
+  const fetchMemberships = useCallback(() => {
+    setLoading(true);
+    setLoadError(false);
+    const targetId = mediaItemId;
+    loadListMemberships(targetId)
+      .then((res) => {
+        if (!mountedRef.current || prevMediaIdRef.current !== targetId) return;
+        setLists(res);
+      })
+      .catch(() => {
+        if (!mountedRef.current || prevMediaIdRef.current !== targetId) return;
+        setLoadError(true);
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoading(false);
+      });
+  }, [mediaItemId]);
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (next && lists === null && !loading) {
-      setLoading(true);
-      loadListMemberships(mediaItemId)
-        .then((res) => setLists(res))
-        .finally(() => setLoading(false));
+      fetchMemberships();
     }
   };
 
@@ -64,6 +101,7 @@ export function AddToListButton({
       const result = next
         ? await addItemToList(list.id, mediaItemId)
         : await removeItemFromList(list.id, mediaItemId);
+      if (!mountedRef.current) return;
       if (!result.ok) {
         setContains(list.id, !next);
         toast.error(result.error);
@@ -75,16 +113,21 @@ export function AddToListButton({
 
   const create = () => {
     const name = newName.trim();
-    if (!name) return;
+    if (isPending || !name) return;
     startTransition(async () => {
       const created = await createList({ name });
+      if (!mountedRef.current) return;
       if (!created.ok) {
         toast.error(created.error);
         return;
       }
       const added = await addItemToList(created.data.id, mediaItemId);
+      if (!mountedRef.current) return;
       if (!added.ok) {
+        setLists((prev) => [...(prev ?? []), { id: created.data.id, name, contains: false }]);
+        setNewName("");
         toast.error(added.error);
+        router.refresh();
         return;
       }
       setLists((prev) => [...(prev ?? []), { id: created.data.id, name, contains: true }]);
@@ -118,8 +161,15 @@ export function AddToListButton({
         <DrawerHeader>
           <DrawerTitle>{t("addToTitle")}</DrawerTitle>
         </DrawerHeader>
-        <div className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto px-2 pb-2">
-          {lists === null ? (
+        <div className="flex max-h-[50dvh] flex-col gap-1 overflow-y-auto px-2 pb-2">
+          {loadError ? (
+            <div className="flex flex-col items-center gap-3 px-3 py-6 text-center">
+              <p className="text-sm text-muted-foreground">{tErrors("description")}</p>
+              <Button type="button" variant="outline" size="sm" onClick={fetchMemberships}>
+                {tErrors("retry")}
+              </Button>
+            </div>
+          ) : lists === null ? (
             <div className="flex justify-center py-6">
               <Loader2Icon className="size-5 animate-spin text-muted-foreground" aria-hidden />
             </div>
@@ -150,11 +200,12 @@ export function AddToListButton({
             ))
           )}
         </div>
-        <div className="flex items-center gap-2 border-t p-3">
+        <div className="flex items-center gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <Input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder={t("newListPlaceholder")}
+            aria-label={t("newListPlaceholder")}
             maxLength={LIST_NAME_MAX}
             onKeyDown={(e) => {
               if (e.key === "Enter") {

@@ -64,9 +64,16 @@ export async function deleteChatMessage(messageId: string): Promise<ChatActionRe
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: NOT_SIGNED_IN };
 
-  // RLS enforces owner-or-admin; this just issues the delete.
-  const { error } = await supabase.from("chat_messages").delete().eq("id", parsedId.data);
+  // RLS enforces owner-or-admin; select("id") ensures an unauthorized delete
+  // does not silently succeed with 0 affected rows.
+  const { data, error } = await supabase
+    .from("chat_messages")
+    .delete()
+    .eq("id", parsedId.data)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("chat.delete", error) };
+  if (!data) return { ok: false, error: NOT_ADMIN };
 
   return { ok: true };
 }

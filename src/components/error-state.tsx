@@ -24,11 +24,11 @@ export function ErrorState({ reset, title, description, showHomeLink = false }: 
   const t = useTranslations("errors");
 
   return (
-    <div className="flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border border-dashed p-12 text-center">
+    <div className="flex w-full max-w-xl flex-col items-center gap-3 rounded-xl border border-dashed p-6 text-center sm:p-12">
       <AlertTriangleIcon aria-hidden className="size-8 text-muted-foreground" />
       <p className="font-medium">{title ?? t("title")}</p>
       <p className="text-sm text-muted-foreground">{description ?? t("description")}</p>
-      <div className="mt-2 flex items-center gap-3">
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
         <Button size="sm" onClick={reset}>
           {t("retry")}
         </Button>

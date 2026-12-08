@@ -29,7 +29,10 @@ export function SearchInput({
   // the input without triggering a stale router.replace back to the old query.
   const lastPushedRef = useRef(defaultValue.trim());
   const searchParamsRef = useRef(searchParams);
-  searchParamsRef.current = searchParams;
+
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
 
   useEffect(() => {
     const incoming = defaultValue.trim();
@@ -56,12 +59,15 @@ export function SearchInput({
     });
   }, [debounced, pathname, router]);
 
+  const inputPlaceholder = placeholder ?? t("placeholder");
+
   return (
     <Input
       type="search"
       value={value}
       onChange={(event) => setValue(event.target.value)}
-      placeholder={placeholder ?? t("placeholder")}
+      placeholder={inputPlaceholder}
+      aria-label={inputPlaceholder}
       autoFocus
       className="h-11"
     />

@@ -11,6 +11,8 @@ export function tmdbImage(
   path: string | null | undefined,
   size: "w92" | "w154" | "w185" | "w300" | "w342" | "w500" | "w780" | "original" = "w342",
 ): string | null {
-  if (!path) return null;
-  return `https://image.tmdb.org/t/p/${size}${path}`;
+  const trimmed = path?.trim();
+  if (!trimmed || trimmed.includes("://")) return null;
+  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `https://image.tmdb.org/t/p/${size}${normalizedPath}`;
 }

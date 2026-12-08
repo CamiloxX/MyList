@@ -5,6 +5,7 @@ import { safeActionError } from "@/lib/action-error";
 import { createClient } from "@/lib/supabase/server";
 import { sendPushToAll, sendPushToUser } from "./send";
 import type { ScheduledNotification, SubscribeResult } from "./types";
+import { isSafeNotificationPath, isSafePushEndpoint, sanitizeNotificationPath } from "./url";
 
 /**
  * Resolves the current user and confirms they're an admin. Returns the user id
@@ -32,20 +33,20 @@ async function requireAdmin(): Promise<
 }
 
 const subscribeSchema = z.object({
-  endpoint: z.string().url(),
-  p256dh: z.string().min(1),
-  auth: z.string().min(1),
+  endpoint: z.string().trim().max(2048).refine(isSafePushEndpoint, "Invalid push endpoint"),
+  p256dh: z.string().trim().min(1).max(256),
+  auth: z.string().trim().min(1).max(128),
   userAgent: z.string().max(500).optional(),
 });
 
 export type SubscribeInput = z.infer<typeof subscribeSchema>;
 
 /**
- * Stores (or refreshes) the current user's push subscription. The endpoint is
- * unique globally, so the upsert overwrites any prior row for the same device
- * — handy when the browser rotates the subscription after a push service
- * outage. We don't trust the user_agent string from the client for anything
- * security-relevant; it's only stored to help the user identify devices later.
+ * Stores (or refreshes) the current user's push subscription. Because
+ * `push_subscriptions` RLS exposes SELECT/INSERT/DELETE (no UPDATE policy),
+ * we delete any existing row owned by this user for the same endpoint before
+ * inserting — avoiding both RLS 42501 failures on refresh and cross-user
+ * endpoint hijacking.
  */
 export async function subscribeToPush(input: SubscribeInput): Promise<SubscribeResult> {
   const parsed = subscribeSchema.safeParse(input);
@@ -57,22 +58,28 @@ export async function subscribeToPush(input: SubscribeInput): Promise<SubscribeR
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Inicia sesión primero" };
 
-  const { error } = await supabase.from("push_subscriptions").upsert(
-    {
-      user_id: user.id,
-      endpoint: parsed.data.endpoint,
-      p256dh: parsed.data.p256dh,
-      auth: parsed.data.auth,
-      user_agent: parsed.data.userAgent ?? null,
-    },
-    { onConflict: "endpoint" },
-  );
+  const { error: deleteError } = await supabase
+    .from("push_subscriptions")
+    .delete()
+    .eq("endpoint", parsed.data.endpoint)
+    .eq("user_id", user.id);
+  if (deleteError) {
+    return { ok: false, error: safeActionError("notifications.subscribe", deleteError) };
+  }
+
+  const { error } = await supabase.from("push_subscriptions").insert({
+    user_id: user.id,
+    endpoint: parsed.data.endpoint,
+    p256dh: parsed.data.p256dh,
+    auth: parsed.data.auth,
+    user_agent: parsed.data.userAgent ?? null,
+  });
   if (error) return { ok: false, error: safeActionError("notifications.subscribe", error) };
 
   return { ok: true };
 }
 
-const unsubscribeSchema = z.object({ endpoint: z.string().url() });
+const unsubscribeSchema = z.object({ endpoint: z.string().trim().url().max(2048) });
 
 /**
  * Removes the row matching this endpoint. Scoped by user_id so even if a
@@ -100,8 +107,8 @@ export async function unsubscribeFromPush(endpoint: string): Promise<SubscribeRe
 }
 
 const testSchema = z.object({
-  title: z.string().min(1).max(120),
-  body: z.string().min(1).max(300),
+  title: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(300),
 });
 
 /**
@@ -114,7 +121,7 @@ export async function sendTestPush(input: {
   body: string;
 }): Promise<SubscribeResult> {
   const parsed = testSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Invalid payload" };
+  if (!parsed.success) return { ok: false, error: "Datos inválidos" };
 
   const supabase = await createClient();
   const {
@@ -131,10 +138,17 @@ export async function sendTestPush(input: {
   return { ok: true };
 }
 
+const optionalInternalPathSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .optional()
+  .refine((val) => !val || isSafeNotificationPath(val), "Invalid notification path");
+
 const broadcastSchema = z.object({
-  title: z.string().min(1).max(120),
-  body: z.string().min(1).max(300),
-  url: z.string().max(500).optional(),
+  title: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(300),
+  url: optionalInternalPathSchema,
 });
 
 export type BroadcastInput = z.infer<typeof broadcastSchema>;
@@ -156,16 +170,16 @@ export async function broadcastPushToAll(input: BroadcastInput): Promise<Broadca
   const { sent, failed, pruned } = await sendPushToAll({
     title: parsed.data.title,
     body: parsed.data.body,
-    url: parsed.data.url || "/library",
+    url: sanitizeNotificationPath(parsed.data.url),
     tag: "broadcast",
   });
   return { ok: true, sent, failed, pruned };
 }
 
 const scheduleSchema = z.object({
-  title: z.string().min(1).max(120),
-  body: z.string().min(1).max(300),
-  url: z.string().max(500).optional(),
+  title: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(300),
+  url: optionalInternalPathSchema,
   // ISO string built on the client from the local datetime-picker value.
   scheduledFor: z.string().datetime(),
   target: z.enum(["all", "self"]),
@@ -185,11 +199,13 @@ export async function createScheduledNotification(input: ScheduleInput): Promise
   const admin = await requireAdmin();
   if (!admin.ok) return admin;
 
+  const cleanUrl = parsed.data.url ? sanitizeNotificationPath(parsed.data.url) : null;
+
   const supabase = await createClient();
   const { error } = await supabase.from("scheduled_notifications").insert({
     title: parsed.data.title,
     body: parsed.data.body,
-    url: parsed.data.url?.trim() || null,
+    url: cleanUrl,
     scheduled_for: parsed.data.scheduledFor,
     target_user_id: parsed.data.target === "self" ? admin.userId : null,
     created_by: admin.userId,

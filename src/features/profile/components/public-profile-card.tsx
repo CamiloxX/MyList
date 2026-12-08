@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon, Share2Icon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,8 +31,17 @@ export function PublicProfileCard({ currentUsername, currentIsPublic }: Props) {
   const [savedUsername, setSavedUsername] = useState<string | null>(currentUsername);
   const [isPublic, setIsPublic] = useState(currentIsPublic);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const [isSavingHandle, startSaveHandle] = useTransition();
   const [isToggling, startToggle] = useTransition();
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const trimmed = value.trim();
   const handleChanged = trimmed !== (savedUsername ?? "");
@@ -78,7 +87,13 @@ export function PublicProfileCard({ currentUsername, currentIsPublic }: Props) {
       await navigator.clipboard.writeText(url);
       setCopied(true);
       toast.success(t("copied"));
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       toast.error(t("errors.failed"));
     }

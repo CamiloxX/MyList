@@ -79,6 +79,10 @@ export function MyListIntroSplash({
   const finishedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
   const prevOverflowRef = useRef<string | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -104,10 +108,10 @@ export function MyListIntroSplash({
     const unmountId = window.setTimeout(() => {
       restoreScroll();
       setMounted(false);
-      onComplete?.();
+      onCompleteRef.current?.();
     }, 390);
     timersRef.current.push(unmountId);
-  }, [clearTimers, restoreScroll, onComplete]);
+  }, [clearTimers, restoreScroll]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -126,7 +130,7 @@ export function MyListIntroSplash({
 
     if (alreadyShown) {
       setMounted(false);
-      onComplete?.();
+      onCompleteRef.current?.();
       return;
     }
 
@@ -169,6 +173,7 @@ export function MyListIntroSplash({
           const cleanupGesture = () => {
             window.removeEventListener("pointerdown", retryOnce);
             window.removeEventListener("keydown", retryOnce);
+            earlyGestureCleanup = null;
           };
           earlyGestureCleanup = cleanupGesture;
           window.addEventListener("pointerdown", retryOnce, { once: true, passive: true });
@@ -222,16 +227,7 @@ export function MyListIntroSplash({
       clearTimers();
       restoreScroll();
     };
-  }, [
-    oncePerSession,
-    storageKey,
-    soundEnabled,
-    holdMs,
-    beginExit,
-    clearTimers,
-    restoreScroll,
-    onComplete,
-  ]);
+  }, [oncePerSession, storageKey, soundEnabled, holdMs, beginExit, clearTimers, restoreScroll]);
 
   useEffect(() => {
     if (!mounted || !allowSkip) return;

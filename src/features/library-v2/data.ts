@@ -140,9 +140,12 @@ export type GenreSelection = { kind: "movie" | "tv" | "anime"; id: number };
 
 export function parseGenre(value: string | undefined): GenreSelection | null {
   if (!value) return null;
-  const [kind, rawId] = value.split(":");
-  const id = Number.parseInt(rawId ?? "", 10);
-  if (!Number.isFinite(id)) return null;
+  const parts = value.split(":");
+  if (parts.length !== 2) return null;
+  const [kind, rawId] = parts;
+  if (!rawId || !/^\d+$/.test(rawId)) return null;
+  const id = Number.parseInt(rawId, 10);
+  if (!Number.isFinite(id) || id <= 0) return null;
   if (kind === "movie" || kind === "tv" || kind === "anime") return { kind, id };
   return null;
 }

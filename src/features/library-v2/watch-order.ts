@@ -59,10 +59,12 @@ async function resolveCuratedEntries(
   paceMs: number,
 ): Promise<WatchOrderEntry[]> {
   const out: WatchOrderEntry[] = [];
-  for (const e of list) {
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e) continue;
     const cached = FRANCHISE_ENTRY_DATA[`${e.source}:${e.kind}:${e.sourceId}`];
     const data = cached ?? (await fetchMissing(e));
-    if (!cached && paceMs > 0) await sleep(paceMs);
+    if (!cached && paceMs > 0 && i < list.length - 1) await sleep(paceMs);
     out.push({
       source: e.source,
       kind: e.kind,
@@ -86,6 +88,10 @@ export async function getWatchOrder(
   kind: string,
   sourceId: string,
 ): Promise<WatchOrderResult | null> {
+  if (!/^\d+$/.test(sourceId)) return null;
+  const num = Number.parseInt(sourceId, 10);
+  if (!Number.isFinite(num) || num <= 0) return null;
+
   if (source === "anilist" && kind === "anime") return getAnimeWatchOrder(sourceId);
   if (source === "tmdb" && kind === "movie") return getMovieWatchOrder(sourceId);
   if (source === "tmdb" && kind === "tv") return getTvWatchOrder(sourceId);
@@ -201,9 +207,11 @@ async function getAnimeWatchOrder(originId: string): Promise<WatchOrderResult | 
 
   // Sequential detail fetches respect Jikan's rate limit (cached 24h after).
   const entries: WatchOrderEntry[] = [];
-  for (const node of nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (!node) continue;
     const detail = await getJikanAnimeById(node.malId);
-    await sleep(ANIME_DETAIL_DELAY_MS);
+    if (i < nodes.length - 1) await sleep(ANIME_DETAIL_DELAY_MS);
     entries.push({
       source: "anilist",
       kind: "anime",
@@ -254,8 +262,7 @@ function orderAnimeFranchise(
 
 /**
  * Maps the franchise entries the user already owns to their media_items id, so
- * owned rows link straight to the detail view. One round-trip: every entry in a
- * franchise shares a (source, kind). Keyed by `libraryItemKey`.
+ * owned rows link straight to the detail view. Keyed by `libraryItemKey`.
  */
 export async function getOwnedMediaItemIds(
   entries: WatchOrderEntry[],
@@ -269,24 +276,26 @@ export async function getOwnedMediaItemIds(
   } = await supabase.auth.getUser();
   if (!user) return out;
 
-  const first = entries[0];
-  if (!first) return out;
+  const uniqueIds = [...new Set(entries.map((e) => e.sourceId))];
+  const uniqueSources = [...new Set(entries.map((e) => e.source))];
+  const uniqueKinds = [...new Set(entries.map((e) => e.kind))];
+
   const { data } = await supabase
     .from("media_items")
     .select("id, source, source_id, kind")
     .eq("user_id", user.id)
-    .eq("source", first.source)
-    .eq("kind", first.kind)
-    .in(
-      "source_id",
-      entries.map((e) => e.sourceId),
-    );
+    .in("source", uniqueSources)
+    .in("kind", uniqueKinds)
+    .in("source_id", uniqueIds);
 
+  const wantedKeys = new Set(
+    entries.map((e) => libraryItemKey({ source: e.source, sourceId: e.sourceId, kind: e.kind })),
+  );
   for (const row of data ?? []) {
-    out.set(
-      libraryItemKey({ source: row.source, sourceId: row.source_id, kind: row.kind }),
-      row.id,
-    );
+    const key = libraryItemKey({ source: row.source, sourceId: row.source_id, kind: row.kind });
+    if (wantedKeys.has(key)) {
+      out.set(key, row.id);
+    }
   }
   return out;
 }

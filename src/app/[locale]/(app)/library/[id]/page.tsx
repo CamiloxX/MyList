@@ -4,6 +4,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { getTitleBadges } from "@/features/badges/queries";
@@ -11,7 +12,7 @@ import { TitleCreditsSection, TitleCreditsSkeleton } from "@/features/credits";
 import { AnimeProvidersRow } from "@/features/discover/components/anime-providers-row";
 import { ProvidersRow } from "@/features/discover/components/providers-row";
 import { RatingsBadge } from "@/features/discover/components/ratings-badge";
-import { getMediaWatchUrl } from "@/features/library/actions";
+import { resolveMediaWatchUrl } from "@/features/library/actions";
 import { AnimeEpisodesSection } from "@/features/library/components/anime-episodes-section";
 import { NextEpisodeCard } from "@/features/library/components/next-episode-card";
 import { NotifyEpisodesToggle } from "@/features/library/components/notify-episodes-toggle";
@@ -19,7 +20,7 @@ import { RemoveButton } from "@/features/library/components/remove-button";
 import { SeasonsList } from "@/features/library/components/seasons-list";
 import { StatusSelect } from "@/features/library/components/status-select";
 import { TrailerButton } from "@/features/library/components/trailer-button";
-import { WatchEntryList } from "@/features/library/components/watch-entry-list";
+import { WatchEntryList, type WatchEntryRow } from "@/features/library/components/watch-entry-list";
 import { WatchEntryTrigger } from "@/features/library/components/watch-entry-trigger";
 import type { MediaStatus } from "@/features/library/status";
 import { DesktopSeriesDetail } from "@/features/library-v2/components/desktop-series-detail";
@@ -34,10 +35,12 @@ import { TitleComments } from "@/features/title-comments/components/title-commen
 import { Link } from "@/i18n/navigation";
 import type { AiringStatus } from "@/lib/airing-status";
 import { getAnilistNextEpisode } from "@/lib/anilist/next-episode";
+import { isValidIsoCalendarDate } from "@/lib/dates";
 import { isMobileUserAgent } from "@/lib/device";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { getJikanTrailer } from "@/lib/jikan/videos";
 import { loadingDemoDelay } from "@/lib/loading-demo";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { WatchProvidersForTitle } from "@/lib/tmdb/discover";
 import { getTmdbTvAiringStatus, getTmdbTvNextEpisode } from "@/lib/tmdb/tv";
@@ -45,6 +48,8 @@ import { getTmdbTrailer } from "@/lib/tmdb/videos";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+
+const uuidSchema = z.string().uuid();
 
 type DetailPageProps = {
   params: Promise<{ id: string }>;
@@ -55,6 +60,10 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
   const { id } = await params;
   const { log } = (await searchParams) ?? {};
   const defaultOpenLog = log === "true";
+
+  if (!uuidSchema.safeParse(id).success) {
+    notFound();
+  }
 
   // Desktop devices get the new v2 detail; mobile keeps the layout below.
   if (!isMobileUserAgent((await headers()).get("user-agent"))) {
@@ -71,8 +80,7 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
   }
 
   const [
-    watchUrl,
-    { data: entries },
+    entriesList,
     trailer,
     providers,
     airing,
@@ -80,13 +88,23 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
     listMemberships,
     titleBadges,
     ratings,
+    t,
+    format,
   ] = await Promise.all([
-    getMediaWatchUrl(id).catch(() => null),
-    supabase
-      .from("watch_entries")
-      .select("id, watched_on, rating, platform, notes, season_number")
-      .eq("media_item_id", id)
-      .order("watched_on", { ascending: false }),
+    fetchAllRows<WatchEntryRow>(
+      (from, to) =>
+        supabase
+          .from("watch_entries")
+          .select("id, watched_on, rating, platform, notes, season_number")
+          .eq("media_item_id", id)
+          .order("watched_on", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to) as unknown as PromiseLike<{
+          data: WatchEntryRow[] | null;
+          error: { message: string } | null;
+        }>,
+    ).catch(() => [] as WatchEntryRow[]),
     fetchTrailerFor(item.source, item.kind, item.source_id),
     fetchWatchProviders(item.source, item.kind, item.source_id),
     fetchAiringStatus(item.source, item.kind, item.source_id),
@@ -94,11 +112,11 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
     getListsForItem(item.id),
     getTitleBadges(item),
     fetchTitleRatings(item.source, item.kind, item.source_id),
+    getTranslations(),
+    getFormatter(),
   ]);
 
-  const entriesList = entries ?? [];
-  const t = await getTranslations();
-  const format = await getFormatter();
+  const watchUrl = await resolveMediaWatchUrl(item, providers).catch(() => null);
 
   // Build the "next episode" card data: an episode code (T2E5 / Ep 5) plus an
   // absolute date (and time for anime) formatted in Colombia time. The live
@@ -118,18 +136,20 @@ export default async function MediaDetailPage({ params, searchParams }: DetailPa
       });
     }
     const airDate = new Date(nextEpisode.airDateIso);
-    nextEpisodeDate = format.dateTime(airDate, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      timeZone: "America/Bogota",
-    });
-    if (nextEpisode.hasExactTime) {
-      nextEpisodeTime = format.dateTime(airDate, {
-        hour: "numeric",
-        minute: "2-digit",
+    if (!Number.isNaN(airDate.getTime())) {
+      nextEpisodeDate = format.dateTime(airDate, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
         timeZone: "America/Bogota",
       });
+      if (nextEpisode.hasExactTime) {
+        nextEpisodeTime = format.dateTime(airDate, {
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "America/Bogota",
+        });
+      }
     }
   }
 
@@ -350,10 +370,10 @@ async function fetchWatchProviders(
   sourceId: string,
 ): Promise<DetailProviders> {
   if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
+    const numericId = Number.parseInt(sourceId, 10);
+    if (!Number.isFinite(numericId) || numericId <= 0) return null;
     const { getWatchProvidersForTitle } = await import("@/lib/tmdb/discover");
-    const data = await getWatchProvidersForTitle(Number.parseInt(sourceId, 10), kind, "CO").catch(
-      () => null,
-    );
+    const data = await getWatchProvidersForTitle(numericId, kind, "CO").catch(() => null);
     return data ? { type: "tmdb", data } : null;
   }
   if (source === "anilist" && kind === "anime") {
@@ -398,7 +418,7 @@ async function fetchNextEpisode(
 ): Promise<NextEpisodeInfo | null> {
   if (source === "tmdb" && kind === "tv") {
     const ep = await getTmdbTvNextEpisode(sourceId);
-    if (!ep?.airDate) return null;
+    if (!ep?.airDate || !isValidIsoCalendarDate(ep.airDate)) return null;
     return {
       seasonNumber: ep.seasonNumber,
       episodeNumber: ep.episodeNumber,
@@ -408,11 +428,13 @@ async function fetchNextEpisode(
   }
   if (source === "anilist" && kind === "anime") {
     const ep = await getAnilistNextEpisode(sourceId);
-    if (!ep) return null;
+    if (!ep || !Number.isFinite(ep.airingAt)) return null;
+    const date = new Date(ep.airingAt * 1000);
+    if (Number.isNaN(date.getTime())) return null;
     return {
       seasonNumber: null,
       episodeNumber: ep.episode,
-      airDateIso: new Date(ep.airingAt * 1000).toISOString(),
+      airDateIso: date.toISOString(),
       hasExactTime: true,
     };
   }

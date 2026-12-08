@@ -51,14 +51,22 @@ function entryKey(
   mediaKey: string,
   entry: Pick<ImportEntry, "watched_on" | "rating" | "platform" | "season_number" | "notes">,
 ): string {
-  return [
+  return JSON.stringify([
     mediaKey,
     entry.watched_on,
-    entry.season_number ?? "",
-    entry.rating ?? "",
-    entry.platform ?? "",
-    entry.notes ?? "",
-  ].join("|");
+    entry.season_number ?? null,
+    entry.rating ?? null,
+    entry.platform ?? null,
+    entry.notes ?? null,
+  ]);
+}
+
+function clampEpisodesWatched(watched: number, episodeCount: number | null | undefined): number {
+  const nonNegative = Math.max(0, watched);
+  if (typeof episodeCount === "number" && episodeCount > 0) {
+    return Math.min(nonNegative, episodeCount);
+  }
+  return nonNegative;
 }
 
 function isPayloadNewer(payloadUpdatedAt: string | undefined, existingUpdatedAt: string): boolean {
@@ -128,13 +136,31 @@ export async function importLibrary(
       }),
     );
 
-    // ---- Classify items ----
-    const newItems: ImportItem[] = [];
-    const mergeItems: { payload: ImportItem; existing: ExistingItem }[] = [];
+    // ---- Deduplicate items within the payload & map all payload ids to logical keys ----
+    const payloadIdToKey = new Map<string, string>();
+    const dedupedByKey = new Map<string, ImportItem>();
     let skippedItems = 0;
 
     for (const item of items) {
-      const existing = existingByKey.get(itemKey(item));
+      const key = itemKey(item);
+      payloadIdToKey.set(item.id, key);
+      const prev = dedupedByKey.get(key);
+      if (!prev) {
+        dedupedByKey.set(key, item);
+      } else {
+        skippedItems += 1;
+        if (isPayloadNewer(item.updated_at, prev.updated_at ?? "")) {
+          dedupedByKey.set(key, item);
+        }
+      }
+    }
+
+    // ---- Classify items ----
+    const newItems: ImportItem[] = [];
+    const mergeItems: { payload: ImportItem; existing: ExistingItem }[] = [];
+
+    for (const [key, item] of dedupedByKey) {
+      const existing = existingByKey.get(key);
       if (!existing) {
         newItems.push(item);
         continue;
@@ -147,7 +173,6 @@ export async function importLibrary(
     }
 
     // ---- Classify entries (drop orphans, dedupe vs DB and within the file) ----
-    const payloadIdToKey = new Map(items.map((item) => [item.id, itemKey(item)]));
     const seenInFile = new Set<string>();
     const newEntries: { mediaKey: string; entry: ImportEntry }[] = [];
     let duplicateEntries = 0;
@@ -191,8 +216,8 @@ export async function importLibrary(
         year: item.year ?? null,
         runtime_minutes: item.runtime_minutes ?? null,
         episode_count: item.episode_count ?? null,
-        // Column is NOT NULL with default 0.
-        episodes_watched: item.episodes_watched ?? 0,
+        // Column is NOT NULL with default 0; clamp to known episode_count.
+        episodes_watched: clampEpisodesWatched(item.episodes_watched ?? 0, item.episode_count),
         poster_url: item.poster_url ?? null,
         genres: (item.genres ?? []) as Json,
         status: item.status,
@@ -208,7 +233,11 @@ export async function importLibrary(
       const chunk = mergeItems.slice(offset, offset + 20);
       const results = await Promise.all(
         chunk.map(({ payload: item, existing }) => {
-          const maxEpisodes = Math.max(item.episodes_watched ?? 0, existing.episodes_watched ?? 0);
+          const mergedEpisodeCount = existing.episode_count ?? item.episode_count ?? null;
+          const maxEpisodes = clampEpisodesWatched(
+            Math.max(item.episodes_watched ?? 0, existing.episodes_watched ?? 0),
+            mergedEpisodeCount,
+          );
           return supabase
             .from("media_items")
             .update({
@@ -217,11 +246,12 @@ export async function importLibrary(
               original_title: existing.original_title ?? item.original_title ?? null,
               year: existing.year ?? item.year ?? null,
               runtime_minutes: existing.runtime_minutes ?? item.runtime_minutes ?? null,
-              episode_count: existing.episode_count ?? item.episode_count ?? null,
+              episode_count: mergedEpisodeCount,
               poster_url: existing.poster_url ?? item.poster_url ?? null,
               episodes_watched: maxEpisodes,
             })
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("user_id", user.id);
         }),
       );
       const failed = results.find((r) => r.error);

@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 import type { MediaKind } from "@/features/library/status";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 import { browseGenre, getGenreChips, parseGenre } from "../data";
@@ -10,6 +11,7 @@ import { PosterCard } from "./poster-card";
 import { Topbar } from "./topbar";
 
 type MediaItem = Database["public"]["Tables"]["media_items"]["Row"];
+type GenreRow = { id: string; kind: string; genres: unknown };
 
 function libraryItemToPoster(item: MediaItem): PosterItem {
   return {
@@ -37,34 +39,73 @@ export async function DesktopLibrary({
   const rawGenre = searchParams.genre;
   const selection = parseGenre(rawGenre);
 
-  const t = await getTranslations("libraryV2");
-  const supabase = await createClient();
+  const [t, supabase] = await Promise.all([getTranslations("libraryV2"), createClient()]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  let itemsQuery = supabase
-    .from("media_items")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (queryText) {
-    const escaped = queryText.replace(/[\\%_]/g, (m) => `\\${m}`);
-    itemsQuery = itemsQuery.or(`title.ilike.%${escaped}%,original_title.ilike.%${escaped}%`);
-  }
+  const escapedQuery = queryText ? queryText.replace(/[\\%_]/g, (m) => `\\${m}`) : "";
 
-  const genreRowsQuery = user
-    ? supabase.from("media_items").select("kind, genres").eq("user_id", user.id)
-    : Promise.resolve({ data: [] as Array<{ kind: string; genres: unknown }>, error: null });
+  const itemsPromise: Promise<MediaItem[]> =
+    selection || !user
+      ? Promise.resolve([])
+      : fetchAllRows<MediaItem>((from, to) => {
+          let query = supabase
+            .from("media_items")
+            .select("*")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false });
+          if (escapedQuery) {
+            query = query.or(
+              `title.ilike.%${escapedQuery}%,original_title.ilike.%${escapedQuery}%`,
+            );
+          }
+          return query.range(from, to) as unknown as PromiseLike<{
+            data: MediaItem[] | null;
+            error: { message: string } | null;
+          }>;
+        });
 
-  const [{ data: items }, { data: genreRows }] = await Promise.all([itemsQuery, genreRowsQuery]);
+  // When rendering unfiltered library items (!selection && !queryText), reuse the
+  // full items scan for genre mining instead of querying media_items twice.
+  const needsSeparateGenreQuery = Boolean(user && (selection || escapedQuery));
+  const genreRowsPromise: Promise<GenreRow[]> =
+    needsSeparateGenreQuery && user
+      ? fetchAllRows<GenreRow>(
+          (from, to) =>
+            supabase
+              .from("media_items")
+              .select("id, kind, genres")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to) as unknown as PromiseLike<{
+              data: GenreRow[] | null;
+              error: { message: string } | null;
+            }>,
+        )
+      : Promise.resolve([]);
 
-  const chips = await getGenreChips(genreRows ?? []);
+  const browsePromise: Promise<PosterItem[]> = selection
+    ? browseGenre(selection).catch(() => [])
+    : Promise.resolve([]);
+
+  const [items, separateGenreRows, browseItems] = await Promise.all([
+    itemsPromise,
+    genreRowsPromise,
+    browsePromise,
+  ]);
+
+  const genreRows: ReadonlyArray<{ kind: string; genres: unknown }> = needsSeparateGenreQuery
+    ? separateGenreRows
+    : items;
+
+  const chips = await getGenreChips(genreRows);
   const activeGenreLabel = selection
-    ? (chips.find((c) => c.value === rawGenre)?.label ?? null)
+    ? (chips.find((c) => c.value === `${selection.kind}:${selection.id}`)?.label ?? null)
     : null;
-  const browseItems = selection ? await browseGenre(selection) : [];
 
-  const libraryItems = (items ?? []).map(libraryItemToPoster);
+  const libraryItems = items.map(libraryItemToPoster);
   const baseParams: Record<string, string> = queryText ? { q: queryText } : {};
 
   return (
@@ -75,7 +116,11 @@ export async function DesktopLibrary({
         {selection ? (
           <section className="flex flex-col gap-4">
             <h2 className="text-lg font-semibold tracking-tight">{t("genres")}</h2>
-            <GenreChips chips={chips} active={rawGenre ?? null} baseParams={baseParams} />
+            <GenreChips
+              chips={chips}
+              active={`${selection.kind}:${selection.id}`}
+              baseParams={baseParams}
+            />
             <h3 className="text-sm font-medium text-muted-foreground">
               {t("browsing", { genre: activeGenreLabel ?? "" })}
             </h3>

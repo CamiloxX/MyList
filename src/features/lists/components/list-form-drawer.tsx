@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
@@ -31,17 +31,25 @@ export function ListFormDrawer({
   const [name, setName] = useState(list?.name ?? "");
   const [description, setDescription] = useState(list?.description ?? "");
   const [isPending, startTransition] = useTransition();
+  const prevOpenRef = useRef(false);
+  const prevIdRef = useRef<string | undefined>(list?.id);
 
-  // Seed the fields whenever the sheet opens (handles reuse across lists).
+  // Seed the fields only when opening or switching edit targets so parent
+  // re-renders with fresh `list` object literals don't overwrite active edits.
   useEffect(() => {
-    if (open) {
+    const opening = open && !prevOpenRef.current;
+    const targetChanged = open && prevIdRef.current !== list?.id;
+    prevOpenRef.current = open;
+    prevIdRef.current = list?.id;
+    if (opening || targetChanged) {
       setName(list?.name ?? "");
       setDescription(list?.description ?? "");
     }
-  }, [open, list]);
+  }, [open, list?.id, list?.name, list?.description]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending || name.trim() === "") return;
     startTransition(async () => {
       const payload = { name, description };
       const result = list ? await updateList(list.id, payload) : await createList(payload);
@@ -61,19 +69,23 @@ export function ListFormDrawer({
         <DrawerHeader>
           <DrawerTitle>{list ? t("editTitle") : t("createTitle")}</DrawerTitle>
         </DrawerHeader>
-        <form onSubmit={submit} className="flex flex-col gap-3 px-4 pb-4">
+        <form
+          onSubmit={submit}
+          className="flex flex-col gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t("namePlaceholder")}
+            aria-label={t("namePlaceholder")}
             maxLength={LIST_NAME_MAX}
-            // biome-ignore lint/a11y/noAutofocus: the form is the sole purpose of the sheet
             autoFocus
           />
           <Textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={t("descriptionPlaceholder")}
+            aria-label={t("descriptionPlaceholder")}
             maxLength={LIST_DESCRIPTION_MAX}
             rows={3}
           />

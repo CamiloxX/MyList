@@ -32,13 +32,7 @@ import { TitleComments } from "@/features/title-comments/components/title-commen
 import { Link } from "@/i18n/navigation";
 import { hasAnyExternalRating } from "@/lib/ratings/parsers";
 import { cn } from "@/lib/utils";
-import {
-  getBackdropUrl,
-  getSourceScore,
-  getSynopsis,
-  loadSeriesDetail,
-  resolveGenreNames,
-} from "../detail-data";
+import { getSourceScore, getSynopsis, loadSeriesDetail } from "../detail-data";
 import { TitleBadgesCard } from "./title-badges-card";
 import { WatchOrderSection } from "./watch-order-section";
 
@@ -55,7 +49,11 @@ export async function DesktopSeriesDetail({
   id: string;
   defaultOpenLog?: boolean;
 }) {
-  const data = await loadSeriesDetail(id);
+  const [data, t, format] = await Promise.all([
+    loadSeriesDetail(id),
+    getTranslations(),
+    getFormatter(),
+  ]);
   if (!data) notFound();
   const {
     item,
@@ -68,23 +66,21 @@ export async function DesktopSeriesDetail({
     lists,
     ratings,
     titleBadges,
+    genreNames,
+    backdropUrl,
   } = data;
 
-  const [t, format, genreNames, backdropUrl] = await Promise.all([
-    getTranslations(),
-    getFormatter(),
-    resolveGenreNames(item),
-    getBackdropUrl(item),
-  ]);
   const synopsis = getSynopsis(item);
   const score = getSourceScore(item);
   const hasExternalRatings = hasAnyExternalRating(ratings);
 
   const isSeries = item.kind === "tv" || item.kind === "anime";
-  const watchedEpisodes = item.episodes_watched ?? 0;
-  const totalEpisodes = item.episode_count ?? 0;
+  const watchedEpisodes = Math.max(0, item.episodes_watched ?? 0);
+  const totalEpisodes = Math.max(0, item.episode_count ?? 0);
   const progressPct =
-    totalEpisodes > 0 ? Math.min(100, Math.round((watchedEpisodes / totalEpisodes) * 100)) : null;
+    totalEpisodes > 0
+      ? Math.max(0, Math.min(100, Math.round((watchedEpisodes / totalEpisodes) * 100)))
+      : null;
 
   // Format the "next episode" card (code + Colombia-time date). Mirrors the
   // existing detail page; the live countdown runs client-side in NextEpisodeCard.
@@ -103,18 +99,20 @@ export async function DesktopSeriesDetail({
       });
     }
     const airDate = new Date(nextEpisode.airDateIso);
-    nextEpisodeDate = format.dateTime(airDate, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      timeZone: "America/Bogota",
-    });
-    if (nextEpisode.hasExactTime) {
-      nextEpisodeTime = format.dateTime(airDate, {
-        hour: "numeric",
-        minute: "2-digit",
+    if (!Number.isNaN(airDate.getTime())) {
+      nextEpisodeDate = format.dateTime(airDate, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
         timeZone: "America/Bogota",
       });
+      if (nextEpisode.hasExactTime) {
+        nextEpisodeTime = format.dateTime(airDate, {
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "America/Bogota",
+        });
+      }
     }
   }
 

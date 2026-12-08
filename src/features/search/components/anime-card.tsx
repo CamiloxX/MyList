@@ -57,7 +57,7 @@ export async function AnimeCard({
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <header className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="truncate text-base font-medium">
+            <h3 className="min-w-0 max-w-full truncate text-base font-medium">
               <PosterTransitionLink
                 href={detailHref}
                 className="transition-colors hover:text-primary hover:underline"

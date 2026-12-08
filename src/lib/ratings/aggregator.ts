@@ -27,6 +27,7 @@ import {
 /** Revalidate external aggregator scores once per week. */
 const RATINGS_REVALIDATE_SECONDS = 60 * 60 * 24 * 7;
 const FETCH_TIMEOUT_MS = 3800;
+const MAX_HTML_BYTES = 2 * 1024 * 1024;
 
 const PUBLIC_WEB_HEADERS: Record<string, string> = {
   "User-Agent": "Mozilla/5.0 (compatible; MyListMetadata/1.0; +https://my-list-henna.vercel.app)",
@@ -61,6 +62,45 @@ const ANILIST_SINGLE_BY_MAL_QUERY = `
   }
 `;
 
+async function readTextCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) {
+    const text = await res.text();
+    return text.length > maxBytes ? text.slice(0, maxBytes) : text;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remaining = maxBytes - totalBytes;
+      if (remaining <= 0) {
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+}
+
 async function fetchTextSafe(url: string, headers: Record<string, string>): Promise<string | null> {
   try {
     const res = await fetch(url, {
@@ -68,8 +108,19 @@ async function fetchTextSafe(url: string, headers: Record<string, string>): Prom
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       next: { revalidate: RATINGS_REVALIDATE_SECONDS },
     });
-    if (!res.ok) return null;
-    return await res.text();
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    const contentLength = res.headers.get("content-length");
+    if (contentLength) {
+      const len = Number.parseInt(contentLength, 10);
+      if (Number.isFinite(len) && len > MAX_HTML_BYTES) {
+        await res.body?.cancel().catch(() => undefined);
+        return null;
+      }
+    }
+    return await readTextCapped(res, MAX_HTML_BYTES);
   } catch {
     return null;
   }
@@ -85,7 +136,10 @@ async function fetchJsonWithStatus(
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       next: { revalidate: RATINGS_REVALIDATE_SECONDS },
     });
-    if (!res.ok) return { ok: false, data: null };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, data: null };
+    }
     const data: unknown = await res.json();
     return { ok: true, data };
   } catch {
@@ -321,8 +375,19 @@ async function fetchAnilistGraphqlWithStatus(
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       next: { revalidate: RATINGS_REVALIDATE_SECONDS },
     });
-    if (!res.ok) return { ok: false, payload: null };
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, payload: null };
+    }
     const payload: unknown = await res.json();
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      !(payload as { data?: unknown }).data ||
+      typeof (payload as { data?: unknown }).data !== "object"
+    ) {
+      return { ok: false, payload: null };
+    }
     return { ok: true, payload };
   } catch {
     return { ok: false, payload: null };
@@ -403,11 +468,13 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
   const candidateTypes =
     kind === "anime" ? ([primaryType, "movie"] as const) : ([primaryType] as const);
 
-  for (const mediaType of candidateTypes) {
-    const raw = await fetchJsonSafe(
-      `https://v3-cinemeta.strem.io/meta/${mediaType}/${imdbId}.json`,
-      API_HEADERS,
-    );
+  const payloads = await Promise.all(
+    candidateTypes.map((mediaType) =>
+      fetchJsonSafe(`https://v3-cinemeta.strem.io/meta/${mediaType}/${imdbId}.json`, API_HEADERS),
+    ),
+  );
+
+  for (const raw of payloads) {
     if (!raw || typeof raw !== "object") continue;
     const meta = (raw as { meta?: { imdbRating?: unknown } }).meta;
     const rawRating = meta?.imdbRating;
@@ -430,9 +497,14 @@ async function fetchCinemetaImdbRating(imdbId: string, kind: string): Promise<st
  */
 const loadAggregatedRatings = cache(
   async (source: string, kind: string, sourceId: string): Promise<OmdbRatings | null> => {
+    if (source === "tmdb" && kind !== "movie" && kind !== "tv") return null;
+    if (source === "anilist" && kind !== "anime") return null;
     if (source !== "tmdb" && source !== "anilist") return null;
 
-    const safeNumericId = NUMERIC_ID_RE.test(sourceId.trim()) ? sourceId.trim() : null;
+    if (!NUMERIC_ID_RE.test(sourceId)) return null;
+    const numericId = Number.parseInt(sourceId, 10);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return null;
+    const safeNumericId = sourceId;
 
     let tmdbImdbId: string | null = null;
     let tmdbWikidataId: string | null = null;
@@ -441,23 +513,18 @@ const loadAggregatedRatings = cache(
 
     if (source === "tmdb") {
       if (kind === "movie" || kind === "tv") {
-        const numericId = Number.parseInt(sourceId, 10);
-        if (Number.isFinite(numericId)) {
-          const ext = await getExternalIds(numericId, kind).catch(() => ({
-            imdbId: null,
-            wikidataId: null,
-          }));
-          tmdbImdbId = ext.imdbId;
-          tmdbWikidataId = ext.wikidataId;
-        }
+        const ext = await getExternalIds(numericId, kind).catch(() => ({
+          imdbId: null,
+          wikidataId: null,
+        }));
+        tmdbImdbId = ext.imdbId;
+        tmdbWikidataId = ext.wikidataId;
       }
-      wiki = await resolveWikidataMetadata(source, kind, sourceId, tmdbImdbId, tmdbWikidataId);
+      wiki = await resolveWikidataMetadata(source, kind, safeNumericId, tmdbImdbId, tmdbWikidataId);
     } else {
       const [wikiRes, alDual] = await Promise.all([
-        resolveWikidataMetadata(source, kind, sourceId, null, null),
-        safeNumericId
-          ? fetchAnilistDualRating(safeNumericId)
-          : Promise.resolve({ ok: true, payload: null }),
+        resolveWikidataMetadata(source, kind, safeNumericId, null, null),
+        fetchAnilistDualRating(safeNumericId),
       ]);
       wiki = wikiRes;
       anilistDualRes = alDual;
@@ -531,5 +598,5 @@ export async function getAggregatedRatings(
   kind: string,
   sourceId: string,
 ): Promise<OmdbRatings | null> {
-  return loadAggregatedRatings(source, kind, sourceId);
+  return loadAggregatedRatings(source.trim(), kind.trim(), sourceId.trim());
 }

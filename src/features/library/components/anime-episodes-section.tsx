@@ -24,7 +24,7 @@ export async function AnimeEpisodesSection({
   if (readOnly && fetched.episodes.length === 0) return null;
 
   const total =
-    storedTotal ??
+    (storedTotal != null && storedTotal > 0 ? storedTotal : null) ??
     fetched.totalEpisodes ??
     (fetched.episodes.length > 0 ? fetched.episodes.length : null);
 

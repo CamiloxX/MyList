@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { Badge } from "@/components/ui/badge";
 import { KindHoursBar } from "@/features/stats/components/charts";
 import { monthNameByIndex } from "@/lib/dates";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import { cn } from "@/lib/utils";
 import type { WrappedData } from "../queries";
 
@@ -14,17 +15,18 @@ import type { WrappedData } from "../queries";
 export async function WrappedCards({ data, locale }: { data: WrappedData; locale: "es" | "en" }) {
   const t = await getTranslations("wrapped");
   const tKinds = await getTranslations("kinds");
+  const tPosters = await getTranslations("posters");
 
   return (
     <div className="flex flex-col gap-4">
       {/* Hero: titles + hours */}
-      <section className="flex flex-col items-center gap-1 rounded-2xl border bg-gradient-to-br from-primary/20 via-chart-4/10 to-transparent p-8 text-center">
+      <section className="flex flex-col items-center gap-1 rounded-2xl border bg-gradient-to-br from-primary/20 via-chart-4/10 to-transparent p-6 text-center sm:p-8">
         <span className="text-sm font-medium text-muted-foreground">{t("heroLabel")}</span>
         <span className="text-6xl font-extrabold tabular-nums tracking-tight">
           {data.totalTitles}
         </span>
         <span className="text-sm text-muted-foreground">{t("titles")}</span>
-        <div className="mt-3 flex items-center gap-6 text-sm">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-sm">
           <span>
             <strong className="tabular-nums">{data.totalEntries}</strong> {t("viewings")}
           </span>
@@ -67,28 +69,32 @@ export async function WrappedCards({ data, locale }: { data: WrappedData; locale
         <section className="flex flex-col gap-3 rounded-2xl border bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent p-6">
           <span className="text-sm font-medium text-muted-foreground">{t("topRated")}</span>
           <ol className="flex flex-col gap-2">
-            {data.topRated.map((item, index) => (
-              <li key={item.id} className="flex items-center gap-3">
-                <span className="text-lg font-bold tabular-nums text-muted-foreground">
-                  {index + 1}
-                </span>
-                <div className="relative aspect-[2/3] w-10 shrink-0 overflow-hidden rounded-md bg-muted">
-                  {item.poster_url ? (
-                    <Image
-                      src={item.poster_url}
-                      alt={item.title}
-                      fill
-                      sizes="40px"
-                      className="object-cover"
-                    />
-                  ) : null}
-                </div>
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
-                <Badge variant="secondary" className="tabular-nums">
-                  ★ {item.bestRating}/10
-                </Badge>
-              </li>
-            ))}
+            {data.topRated.map((item, index) => {
+              const posterSrc = normalizePosterSrc(item.poster_url);
+              return (
+                <li key={item.id} className="flex items-center gap-3">
+                  <span className="text-lg font-bold tabular-nums text-muted-foreground">
+                    {index + 1}
+                  </span>
+                  <div className="relative aspect-[2/3] w-10 shrink-0 overflow-hidden rounded-md bg-muted">
+                    {posterSrc ? (
+                      <Image
+                        src={posterSrc}
+                        alt={tPosters("alt", { title: item.title })}
+                        fill
+                        sizes="40px"
+                        unoptimized={!isNextImageOptimizable(posterSrc)}
+                        className="object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
+                  <Badge variant="secondary" className="shrink-0 tabular-nums">
+                    ★ {item.bestRating}/10
+                  </Badge>
+                </li>
+              );
+            })}
           </ol>
         </section>
       ) : null}
@@ -121,12 +127,12 @@ function StatCard({
   return (
     <section
       className={cn(
-        "flex flex-col items-center gap-1 rounded-2xl border bg-gradient-to-br to-transparent p-8 text-center",
+        "flex flex-col items-center gap-1 rounded-2xl border bg-gradient-to-br to-transparent p-6 text-center sm:p-8",
         className,
       )}
     >
       <span className="text-sm font-medium text-muted-foreground">{label}</span>
-      <span className="text-4xl font-extrabold tracking-tight">{value}</span>
+      <span className="max-w-full break-words text-4xl font-extrabold tracking-tight">{value}</span>
       {detail ? <span className="text-sm text-muted-foreground">{detail}</span> : null}
     </section>
   );

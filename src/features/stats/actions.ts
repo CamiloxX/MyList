@@ -1,5 +1,6 @@
 "use server";
 
+import { bogotaDateIso } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -14,7 +15,7 @@ export async function recordDailyVisit(): Promise<void> {
   } = await supabase.auth.getUser();
   if (!user) return;
 
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(new Date());
+  const today = bogotaDateIso();
   await supabase
     .from("user_activity")
     .upsert(

@@ -112,7 +112,15 @@ export function ListCoverEditor({
           </Button>
         ) : null}
       </div>
-      <input ref={inputRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFile}
+        tabIndex={-1}
+        aria-hidden
+        className="hidden"
+      />
     </div>
   );
 }

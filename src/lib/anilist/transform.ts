@@ -262,7 +262,8 @@ export function mapAnilistToJikanAnime(media: AnilistMedia): JikanAnime {
     members: media.popularity ?? null,
     synopsis: cleanAnilistDescription(media.description),
     genres: (media.genres ?? [])
-      .filter((g) => g.toLowerCase() !== "hentai")
+      .map((name) => name.trim())
+      .filter((name) => name.length > 0 && name.toLowerCase() !== "hentai")
       .map((name) => ({
         mal_id: genreNameToId(name),
         type: "anime",

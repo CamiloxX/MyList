@@ -2,12 +2,18 @@ import { getTranslations } from "next-intl/server";
 import { AdminBadgesPanel } from "@/features/admin/components/admin-badges-panel";
 import { AdminOfficialListsPanel } from "@/features/admin/components/admin-official-lists-panel";
 import { GrantBadgesPanel } from "@/features/admin/components/grant-badges-panel";
-import { getBadgesForAdmin } from "@/features/admin/queries";
+import { getBadgesForAdmin, isCurrentUserAdmin } from "@/features/admin/queries";
 import { getUserLists } from "@/features/lists/queries";
+import { redirect } from "@/i18n/navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+export default async function AdminPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  if (!(await isCurrentUserAdmin())) {
+    redirect({ href: "/library", locale });
+  }
+
   const t = await getTranslations("admin");
   const [badges, myLists] = await Promise.all([getBadgesForAdmin(), getUserLists()]);
 

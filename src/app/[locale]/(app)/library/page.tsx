@@ -16,11 +16,14 @@ import { DesktopLibrary } from "@/features/library-v2/components/desktop-library
 import { Link } from "@/i18n/navigation";
 import { isMobileUserAgent } from "@/lib/device";
 import { loadingDemoDelay } from "@/lib/loading-demo";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
+import type { Database } from "@/types/database";
 
 export const dynamic = "force-dynamic";
 
+type MediaItemRow = Database["public"]["Tables"]["media_items"]["Row"];
 const VALID_STATUSES: ReadonlyArray<MediaStatus> = ["watching", "watched", "pending", "dropped"];
 const VALID_KINDS: ReadonlyArray<MediaKind> = ["movie", "tv", "anime"];
 
@@ -57,70 +60,98 @@ export default async function LibraryPage({ searchParams }: LibraryPageProps) {
   const queryText = rawQuery?.trim() ?? "";
   const sort = parseLibrarySort(rawSort);
 
-  const t = await getTranslations("library");
-
-  const supabase = await createClient();
+  const [t, supabase] = await Promise.all([getTranslations("library"), createClient()]);
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  let query = supabase.from("media_items").select("*");
+  const escapedQuery = queryText ? queryText.replace(/[\\%_]/g, (m) => `\\${m}`) : "";
+  const isFiltered = Boolean(status || kind || escapedQuery);
 
-  switch (sort) {
-    case "title-asc":
-      query = query.order("title", { ascending: true });
-      break;
-    case "title-desc":
-      query = query.order("title", { ascending: false });
-      break;
-    case "year-desc":
-      query = query
-        .order("year", { ascending: false, nullsFirst: false })
-        .order("created_at", { ascending: false });
-      break;
-    case "year-asc":
-      query = query
-        .order("year", { ascending: true, nullsFirst: false })
-        .order("created_at", { ascending: false });
-      break;
-    default:
-      query = query.order("created_at", { ascending: false });
-  }
+  const itemsPromise: Promise<{ items: MediaItemRow[]; errorMessage: string | null }> = !user
+    ? Promise.resolve({ items: [], errorMessage: null })
+    : fetchAllRows<MediaItemRow>((from, to) => {
+        let query = supabase.from("media_items").select("*").eq("user_id", user.id);
 
-  if (status) query = query.eq("status", status);
-  if (kind) query = query.eq("kind", kind);
-  if (queryText) {
-    // Escape PostgREST `ilike` wildcards in user input so a literal % or _
-    // doesn't broaden the match unexpectedly.
-    const escaped = queryText.replace(/[\\%_]/g, (m) => `\\${m}`);
-    query = query.or(`title.ilike.%${escaped}%,original_title.ilike.%${escaped}%`);
-  }
+        switch (sort) {
+          case "title-asc":
+            query = query.order("title", { ascending: true }).order("id", { ascending: true });
+            break;
+          case "title-desc":
+            query = query.order("title", { ascending: false }).order("id", { ascending: true });
+            break;
+          case "year-desc":
+            query = query
+              .order("year", { ascending: false, nullsFirst: false })
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false });
+            break;
+          case "year-asc":
+            query = query
+              .order("year", { ascending: true, nullsFirst: false })
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false });
+            break;
+          default:
+            query = query
+              .order("created_at", { ascending: false })
+              .order("id", { ascending: false });
+        }
 
-  // Fetch the filter-counts query in parallel: a tiny `(status, kind)` projection
-  // over the user's full library so each filter pill shows its total regardless
-  // of the OTHER active filter — gives a stable, predictable picture.
-  const countsPromise = user
-    ? supabase.from("media_items").select("status, kind").eq("user_id", user.id)
-    : Promise.resolve({ data: [] as Array<{ status: MediaStatus; kind: MediaKind }>, error: null });
+        if (status) query = query.eq("status", status);
+        if (kind) query = query.eq("kind", kind);
+        if (escapedQuery) {
+          query = query.or(`title.ilike.%${escapedQuery}%,original_title.ilike.%${escapedQuery}%`);
+        }
 
-  const [{ data: items, error }, { data: countsRows }] = await Promise.all([query, countsPromise]);
+        return query.range(from, to) as unknown as PromiseLike<{
+          data: MediaItemRow[] | null;
+          error: { message: string } | null;
+        }>;
+      })
+        .then((items) => ({ items, errorMessage: null }))
+        .catch((err) => ({
+          items: [],
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }));
 
-  const counts = aggregateCounts(countsRows ?? []);
+  type CountRow = { id: string; status: MediaStatus; kind: MediaKind };
+  // Skip the separate counts scan when unfiltered — `itemsPromise` already returns every item.
+  const countsPromise: Promise<CountRow[]> =
+    user && isFiltered
+      ? fetchAllRows<CountRow>(
+          (from, to) =>
+            supabase
+              .from("media_items")
+              .select("id, status, kind")
+              .eq("user_id", user.id)
+              .order("id", { ascending: true })
+              .range(from, to) as unknown as PromiseLike<{
+              data: CountRow[] | null;
+              error: { message: string } | null;
+            }>,
+        ).catch(() => [])
+      : Promise.resolve([]);
 
-  if (error) {
+  const [{ items: itemsList, errorMessage }, separateCountsRows] = await Promise.all([
+    itemsPromise,
+    countsPromise,
+  ]);
+
+  if (errorMessage) {
     return (
       <div className="flex flex-col gap-6">
         <header>
           <h1 className="text-2xl font-semibold tracking-tight">{t("title")}</h1>
         </header>
         <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-          {t("loadError", { message: error.message })}
+          {t("loadError", { message: errorMessage })}
         </div>
       </div>
     );
   }
 
-  const itemsList = items ?? [];
+  const counts = aggregateCounts(isFiltered ? separateCountsRows : itemsList);
   const displayName = (user?.user_metadata?.display_name as string | undefined) ?? "";
   const namePart = displayName ? `, ${displayName}` : "";
 
@@ -171,8 +202,8 @@ function aggregateCounts(
   };
   const byKind: Record<MediaKind, number> = { movie: 0, tv: 0, anime: 0 };
   for (const row of rows) {
-    byStatus[row.status] += 1;
-    byKind[row.kind] += 1;
+    if (row.status in byStatus) byStatus[row.status] += 1;
+    if (row.kind in byKind) byKind[row.kind] += 1;
   }
   return { total: rows.length, byStatus, byKind };
 }

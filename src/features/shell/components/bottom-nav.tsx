@@ -17,10 +17,9 @@ import {
   TrophyIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerHeader,
   DrawerTitle,
@@ -51,6 +50,11 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
   const pathname = usePathname();
   const t = useTranslations("nav");
   const [moreOpen, setMoreOpen] = useState(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: close drawer when route changes
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
 
   const secondary = isAdmin
     ? [...SECONDARY, { href: "/admin" as const, labelKey: "admin", Icon: ShieldIcon }]
@@ -105,21 +109,18 @@ export function BottomNav({ isAdmin = false }: { isAdmin?: boolean }) {
                   const isActive = pathname === href || pathname.startsWith(`${href}/`);
                   return (
                     <li key={href}>
-                      <DrawerClose
-                        render={
-                          <Link
-                            href={href}
-                            className={cn(
-                              "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
-                              isActive ? "bg-primary/10 text-primary" : "hover:bg-muted",
-                            )}
-                            aria-current={isActive ? "page" : undefined}
-                          />
-                        }
+                      <Link
+                        href={href}
+                        onClick={() => setMoreOpen(false)}
+                        className={cn(
+                          "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
+                          isActive ? "bg-primary/10 text-primary" : "hover:bg-muted",
+                        )}
+                        aria-current={isActive ? "page" : undefined}
                       >
                         <Icon className="size-5 shrink-0" aria-hidden />
                         <span>{t(labelKey)}</span>
-                      </DrawerClose>
+                      </Link>
                     </li>
                   );
                 })}

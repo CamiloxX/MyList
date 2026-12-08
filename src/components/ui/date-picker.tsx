@@ -41,7 +41,7 @@ export function DatePicker({ value, onChange, id, ariaInvalid, className }: Prop
             variant="outline"
             aria-invalid={ariaInvalid}
             className={cn(
-              "w-fit min-w-[14rem] justify-start gap-2 font-normal",
+              "w-fit max-w-full min-w-[14rem] justify-start gap-2 font-normal",
               !value && "text-muted-foreground",
               className,
             )}

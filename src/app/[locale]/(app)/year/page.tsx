@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { buttonVariants } from "@/components/ui/button";
 import { getYearSummary } from "@/features/stats/queries";
 import { Link } from "@/i18n/navigation";
-import { currentYear, monthNameByIndex, parseYear } from "@/lib/dates";
+import { bogotaYear, monthNameByIndex, parseYear } from "@/lib/dates";
 import { loadingDemoDelay } from "@/lib/loading-demo";
 import { cn } from "@/lib/utils";
 
@@ -15,13 +15,12 @@ type YearPageProps = {
 
 export default async function YearPage({ params, searchParams }: YearPageProps) {
   await loadingDemoDelay();
-  const { locale } = await params;
-  const { y } = await searchParams;
-  const year = parseYear(y) ?? Number.parseInt(currentYear(), 10);
-  const summary = await getYearSummary(year);
-  const t = await getTranslations();
+  const [{ locale }, { y }] = await Promise.all([params, searchParams]);
+  const thisYear = bogotaYear();
+  const year = parseYear(y) ?? thisYear;
+  const [summary, t] = await Promise.all([getYearSummary(year), getTranslations()]);
 
-  const isCurrent = String(year) === currentYear();
+  const isCurrent = year === thisYear;
 
   return (
     <div className="flex flex-col gap-6">

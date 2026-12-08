@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIsoCalendarDate } from "@/lib/dates";
 
 export const PLATFORMS = [
   "Netflix",
@@ -16,7 +17,7 @@ export type Platform = (typeof PLATFORMS)[number];
 const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)")
-  .refine((value) => !Number.isNaN(Date.parse(value)), { message: "Fecha inválida" });
+  .refine((value) => isValidIsoCalendarDate(value), { message: "Fecha inválida" });
 
 export const watchEntrySchema = z.object({
   mediaItemId: z.string().uuid(),

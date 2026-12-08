@@ -1,5 +1,6 @@
 import { ListIcon } from "lucide-react";
 import Image from "next/image";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import { cn } from "@/lib/utils";
 
 /** Deterministic hue (0-359) from a list id, so each default cover is stable. */
@@ -9,6 +10,16 @@ function hueFromId(id: string): number {
     hash = (hash * 31 + id.charCodeAt(i)) % 360;
   }
   return hash;
+}
+
+export function dedupeCoverPosters(posterUrls: string[], limit = 4): string[] {
+  const unique = new Set<string>();
+  for (const raw of posterUrls) {
+    const safe = normalizePosterSrc(raw);
+    if (safe) unique.add(safe);
+    if (unique.size >= limit) break;
+  }
+  return Array.from(unique);
 }
 
 /**
@@ -32,14 +43,16 @@ export function ListCover({
    *  match the cover's on-screen width; defaults to a 2-column grid card. */
   sizes?: string;
 }) {
-  if (coverUrl) {
+  const safeCover = normalizePosterSrc(coverUrl);
+  if (safeCover) {
     return (
       <div className={cn("relative overflow-hidden bg-muted", className)}>
         <Image
-          src={coverUrl}
+          src={safeCover}
           alt=""
           fill
           sizes={sizes}
+          unoptimized={!isNextImageOptimizable(safeCover)}
           className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
         />
       </div>
@@ -47,7 +60,7 @@ export function ListCover({
   }
 
   // No uploaded cover but the list has titles: stitch their posters into a strip.
-  const collage = posterUrls.slice(0, 4);
+  const collage = dedupeCoverPosters(posterUrls, 4);
   if (collage.length > 0) {
     return (
       <div className={cn("relative flex overflow-hidden bg-muted", className)}>
@@ -58,6 +71,7 @@ export function ListCover({
               alt=""
               fill
               sizes={sizes}
+              unoptimized={!isNextImageOptimizable(url)}
               className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
             />
           </div>

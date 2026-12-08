@@ -8,6 +8,10 @@ import { cn } from "@/lib/utils";
  */
 export function OfficialBadge({ label, className }: { label: string; className?: string }) {
   return (
-    <BadgeCheckIcon className={cn("size-4 shrink-0 text-sky-500", className)} aria-label={label} />
+    <BadgeCheckIcon
+      role="img"
+      className={cn("size-4 shrink-0 text-sky-500", className)}
+      aria-label={label}
+    />
   );
 }

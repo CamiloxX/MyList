@@ -20,7 +20,9 @@ export async function listCommentsByTitle(args: {
     .eq("source", args.source)
     .eq("source_id", args.sourceId)
     .eq("kind", args.kind)
-    .order("created_at", { ascending: false });
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(200);
 
   if (error || !comments) return [];
   if (comments.length === 0) return [];

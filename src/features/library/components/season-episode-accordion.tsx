@@ -59,14 +59,20 @@ export function SeasonEpisodeAccordion({
     if (!expanded && episodesState === null) {
       setExpanded(true);
       setEpisodesState("loading");
-      void loadSeasonEpisodesAction({ tvId, seasonNumber }).then((res) => {
-        if (!res.ok) {
-          toast.error(res.error);
-          setEpisodesState([]);
-          return;
-        }
-        setEpisodesState(res.data);
-      });
+      void loadSeasonEpisodesAction({ tvId, seasonNumber })
+        .then((res) => {
+          if (!res.ok) {
+            toast.error(res.error);
+            setEpisodesState(null);
+            setExpanded(false);
+            return;
+          }
+          setEpisodesState(res.data);
+        })
+        .catch(() => {
+          setEpisodesState(null);
+          setExpanded(false);
+        });
       return;
     }
     setExpanded((prev) => !prev);
@@ -137,10 +143,10 @@ export function SeasonEpisodeAccordion({
         </div>
 
         <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:w-auto sm:shrink-0">
-          {!readOnly && mediaItemId ? (
+          {!readOnly && mediaItemId && episodeCount > 0 ? (
             <button
               type="button"
-              onClick={() => handleSelectProgress(isComplete ? 0 : Math.max(1, episodeCount))}
+              onClick={() => handleSelectProgress(isComplete ? 0 : episodeCount)}
               disabled={isPending}
               aria-pressed={isComplete}
               aria-label={isComplete ? t("seasons.unmarkWatched") : t("seasons.markWatched")}

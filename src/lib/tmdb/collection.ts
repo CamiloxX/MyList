@@ -1,7 +1,32 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import { tmdbFetch } from "./client";
+
+const NUMERIC_ID_RE = /^\d+$/;
+
+function parsePositiveIntId(id: string | number): string | null {
+  if (typeof id === "number") {
+    return Number.isInteger(id) && id > 0 ? String(id) : null;
+  }
+  const trimmed = id.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return null;
+  const num = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(num) && num > 0 ? trimmed : null;
+}
+
+const fetchTmdbMovieDaily = cache((id: string) =>
+  tmdbFetch<unknown>(`/movie/${id}`, { revalidate: 86400 }),
+);
+
+const fetchTmdbTvDaily = cache((id: string) =>
+  tmdbFetch<unknown>(`/tv/${id}`, { revalidate: 86400 }),
+);
+
+const fetchTmdbCollectionDaily = cache((id: string) =>
+  tmdbFetch<unknown>(`/collection/${id}`, { revalidate: 86400 }),
+);
 
 const belongsToCollectionSchema = z.object({
   id: z.number(),
@@ -35,8 +60,10 @@ const collectionSchema = z.object({
 export async function getMovieCollectionId(
   movieId: string | number,
 ): Promise<{ id: number; name: string } | null> {
+  const cleanId = parsePositiveIntId(movieId);
+  if (!cleanId) return null;
   try {
-    const raw = await tmdbFetch<unknown>(`/movie/${movieId}`, { revalidate: 86400 });
+    const raw = await fetchTmdbMovieDaily(cleanId);
     const parsed = movieCollectionRefSchema.parse(raw);
     return parsed.belongs_to_collection
       ? { id: parsed.belongs_to_collection.id, name: parsed.belongs_to_collection.name }
@@ -62,8 +89,10 @@ export async function getTmdbMovieBrief(movieId: string | number): Promise<{
   posterPath: string | null;
   releaseDate: string | null;
 } | null> {
+  const cleanId = parsePositiveIntId(movieId);
+  if (!cleanId) return null;
   try {
-    const raw = await tmdbFetch<unknown>(`/movie/${movieId}`, { revalidate: 86400 });
+    const raw = await fetchTmdbMovieDaily(cleanId);
     const m = movieBriefSchema.parse(raw);
     return {
       id: m.id,
@@ -92,8 +121,10 @@ export async function getTmdbTvBrief(tvId: string | number): Promise<{
   posterPath: string | null;
   year: number | null;
 } | null> {
+  const cleanId = parsePositiveIntId(tvId);
+  if (!cleanId) return null;
   try {
-    const raw = await tmdbFetch<unknown>(`/tv/${tvId}`, { revalidate: 86400 });
+    const raw = await fetchTmdbTvDaily(cleanId);
     const t = tvBriefSchema.parse(raw);
     return {
       id: t.id,
@@ -111,8 +142,10 @@ export async function getTmdbTvBrief(tvId: string | number): Promise<{
 export async function getTmdbCollection(
   collectionId: number,
 ): Promise<{ id: number; name: string; parts: TmdbCollectionPart[] } | null> {
+  const cleanId = parsePositiveIntId(collectionId);
+  if (!cleanId) return null;
   try {
-    const raw = await tmdbFetch<unknown>(`/collection/${collectionId}`, { revalidate: 86400 });
+    const raw = await fetchTmdbCollectionDaily(cleanId);
     return collectionSchema.parse(raw);
   } catch (error) {
     console.warn("[tmdb-collection] failed:", error);

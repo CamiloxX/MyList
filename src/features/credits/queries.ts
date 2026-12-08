@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { anilistQuery } from "@/lib/anilist/client";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbFetch } from "@/lib/tmdb/client";
 import { tmdbImage } from "@/lib/tmdb/images";
@@ -179,7 +180,7 @@ function yearFromDate(raw: string | null | undefined): number | null {
 }
 
 function formatScore(raw: number | null | undefined): string | null {
-  return typeof raw === "number" && raw > 0 ? raw.toFixed(1) : null;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw.toFixed(1) : null;
 }
 
 function cleanTmdbBio(raw: string | null | undefined): string | null {
@@ -194,6 +195,7 @@ function cleanTmdbBio(raw: string | null | undefined): string | null {
  */
 const loadTitleCredits = cache(
   async (source: string, kind: string, sourceId: string): Promise<TitleCredits | null> => {
+    if (!/^\d+$/.test(sourceId)) return null;
     const idNum = Number.parseInt(sourceId, 10);
     if (!Number.isFinite(idNum) || idNum <= 0) return null;
 
@@ -256,11 +258,19 @@ export async function getTitleCredits(
 async function fetchUserLibraryRows(): Promise<MinimalLibraryRow[]> {
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("media_items")
-      .select("id, source, source_id, kind, status");
-    if (error || !data) return [];
-    return data.map((row) => ({
+    type RawRow = { id: string; source: string; source_id: string; kind: string; status: string };
+    const rows = await fetchAllRows<RawRow>(
+      (from, to) =>
+        supabase
+          .from("media_items")
+          .select("id, source, source_id, kind, status")
+          .order("id", { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: RawRow[] | null;
+          error: { message: string } | null;
+        }>,
+    );
+    return rows.map((row) => ({
       id: row.id,
       source: row.source,
       source_id: row.source_id,
@@ -273,8 +283,12 @@ async function fetchUserLibraryRows(): Promise<MinimalLibraryRow[]> {
 }
 
 async function loadTmdbPersonDetail(entityId: string): Promise<CreditEntityDetail | null> {
+  if (!/^\d+$/.test(entityId)) return null;
+  const numericId = Number.parseInt(entityId, 10);
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
+
   const [raw, libraryRows] = await Promise.all([
-    tmdbFetch<unknown>(`/person/${entityId}`, {
+    tmdbFetch<unknown>(`/person/${numericId}`, {
       query: { append_to_response: "combined_credits" },
       revalidate: 86400,
     }),
@@ -298,8 +312,10 @@ async function loadTmdbPersonDetail(entityId: string): Promise<CreditEntityDetai
     const title = (item.title ?? item.name)?.trim();
     if (!title) return;
     const key = `tmdb:${item.media_type}:${item.id}`;
-    const voteCount = item.vote_count ?? 0;
-    const popularity = item.popularity ?? 0;
+    const voteCount =
+      typeof item.vote_count === "number" && Number.isFinite(item.vote_count) ? item.vote_count : 0;
+    const popularity =
+      typeof item.popularity === "number" && Number.isFinite(item.popularity) ? item.popularity : 0;
     const popularityWeight = voteCount * 0.7 + popularity * 10;
 
     const existing = byWorkKey.get(key);
@@ -382,8 +398,9 @@ async function loadTmdbCompanyOrNetworkDetail(
   entityKind: "company" | "network",
   entityId: string,
 ): Promise<CreditEntityDetail | null> {
+  if (!/^\d+$/.test(entityId)) return null;
   const numericId = Number.parseInt(entityId, 10);
-  if (!Number.isFinite(numericId)) return null;
+  if (!Number.isFinite(numericId) || numericId <= 0) return null;
 
   const filterQuery =
     entityKind === "company" ? { with_companies: numericId } : { with_networks: numericId };
@@ -471,6 +488,7 @@ async function loadTmdbCompanyOrNetworkDetail(
 }
 
 async function loadAnilistPersonDetail(entityId: string): Promise<CreditEntityDetail | null> {
+  if (!/^\d+$/.test(entityId)) return null;
   const idNum = Number.parseInt(entityId, 10);
   if (!Number.isFinite(idNum) || idNum <= 0) return null;
 
@@ -573,6 +591,7 @@ async function loadAnilistPersonDetail(entityId: string): Promise<CreditEntityDe
 }
 
 async function loadAnilistStudioDetail(entityId: string): Promise<CreditEntityDetail | null> {
+  if (!/^\d+$/.test(entityId)) return null;
   const idNum = Number.parseInt(entityId, 10);
   if (!Number.isFinite(idNum) || idNum <= 0) return null;
 

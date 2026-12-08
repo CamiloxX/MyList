@@ -8,11 +8,27 @@ export const GOOGLE_OAUTH_CALLBACK_PATH = "/api/auth/google/callback";
 export const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 
+const HOST_HEADER_RE = /^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?$/i;
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 const googleOAuthCookieSchema = z.object({
-  state: z.string().min(16),
-  codeVerifier: z.string().min(32),
-  rawNonce: z.string().min(16),
-  next: z.string().startsWith("/"),
+  state: z.string().min(16).max(256),
+  codeVerifier: z.string().min(32).max(256),
+  rawNonce: z.string().min(16).max(256),
+  next: z
+    .string()
+    .max(1024)
+    .refine(
+      (v) =>
+        v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") && !hasControlChars(v),
+    ),
 });
 
 export type GoogleOAuthCookiePayload = z.infer<typeof googleOAuthCookieSchema>;
@@ -35,25 +51,54 @@ export function isDirectGoogleOAuthConfigured(env: {
 
 /**
  * Resolves the canonical request origin behind Vercel / reverse proxies.
- * Uses the first value of comma-separated forwarding headers if present.
+ * Uses the first value of comma-separated forwarding headers if present, and
+ * validates RFC host[:port] shape to block header-injection / open-redirect
+ * tampering.
  */
 export function resolveOriginFromHeaders(
   headersLike: Pick<Headers, "get">,
   fallbackOrigin = "http://localhost:3000",
 ): string {
+  let safeFallback = "http://localhost:3000";
+  try {
+    safeFallback = new URL(fallbackOrigin).origin;
+  } catch {
+    // Keep localhost fallback if fallbackOrigin itself is malformed.
+  }
+
   const rawHost = headersLike.get("x-forwarded-host") ?? headersLike.get("host");
   const host = rawHost?.split(",")[0]?.trim();
 
-  if (!host) {
-    return new URL(fallbackOrigin).origin;
+  if (!host || !HOST_HEADER_RE.test(host)) {
+    return safeFallback;
   }
 
   const rawProto = headersLike.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
-  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  const prelimProto = rawProto === "http" || rawProto === "https" ? rawProto : "https";
+
+  let parsed: URL;
+  try {
+    parsed = new URL(`${prelimProto}://${host}`);
+  } catch {
+    return safeFallback;
+  }
+
+  if (parsed.username !== "" || parsed.password !== "" || parsed.pathname !== "/") {
+    return safeFallback;
+  }
+
+  const isLocal =
+    parsed.hostname === "localhost" ||
+    parsed.hostname === "127.0.0.1" ||
+    parsed.hostname === "[::1]";
   const protocol =
     rawProto === "http" || rawProto === "https" ? rawProto : isLocal ? "http" : "https";
 
-  return `${protocol}://${host}`;
+  try {
+    return new URL(`${protocol}://${host}`).origin;
+  } catch {
+    return safeFallback;
+  }
 }
 
 export function buildGoogleCallbackUrl(origin: string): string {
@@ -62,20 +107,34 @@ export function buildGoogleCallbackUrl(origin: string): string {
 
 /**
  * Accepts only a strictly-internal destination (single leading slash, no
- * protocol-relative `//host`, no `/\host` backslash trick, same origin).
+ * control chars, no protocol-relative `//host`, no `/\host` backslash trick,
+ * same origin both before and after URL normalization).
  */
 export function sanitizeInternalNextPath(
   raw: string | null | undefined,
   origin = "http://localhost:3000",
 ): string {
   const candidate = raw ?? "/library";
-  if (!candidate.startsWith("/") || candidate.startsWith("//") || candidate.startsWith("/\\")) {
+  if (
+    hasControlChars(candidate) ||
+    !candidate.startsWith("/") ||
+    candidate.startsWith("//") ||
+    candidate.startsWith("/\\")
+  ) {
     return "/library";
   }
   try {
     const dest = new URL(candidate, origin);
     if (dest.origin !== origin) return "/library";
-    return dest.pathname + dest.search + dest.hash;
+    const normalized = dest.pathname + dest.search + dest.hash;
+    if (
+      !normalized.startsWith("/") ||
+      normalized.startsWith("//") ||
+      normalized.startsWith("/\\")
+    ) {
+      return "/library";
+    }
+    return normalized;
   } catch {
     return "/library";
   }
@@ -103,7 +162,7 @@ export function encodeGoogleOAuthCookie(payload: GoogleOAuthCookiePayload): stri
 export function decodeGoogleOAuthCookie(
   raw: string | undefined | null,
 ): GoogleOAuthCookiePayload | null {
-  if (!raw) return null;
+  if (!raw || raw.length > 4096) return null;
   try {
     const json = Buffer.from(raw, "base64url").toString("utf8");
     const parsedJson: unknown = JSON.parse(json);

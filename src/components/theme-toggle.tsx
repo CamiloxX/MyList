@@ -32,6 +32,10 @@ const THEME_OPTIONS: ReadonlyArray<{ value: Theme; Icon: LucideIcon }> = [
  * BEFORE first paint, so this component just keeps state in sync — no
  * FOUC on page load.
  */
+export function resolveStoredTheme(raw: string | null | undefined): Theme {
+  return raw === "light" || raw === "dark" ? raw : "system";
+}
+
 export function ThemeToggle() {
   const t = useTranslations("theme");
   const [theme, setThemeState] = useState<Theme>("system");
@@ -40,8 +44,11 @@ export function ThemeToggle() {
 
   useEffect(() => {
     setMounted(true);
-    const stored = (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? "system";
-    setThemeState(stored);
+    try {
+      setThemeState(resolveStoredTheme(window.localStorage.getItem(STORAGE_KEY)));
+    } catch {
+      setThemeState("system");
+    }
   }, []);
 
   const setTheme = (next: Theme) => {
@@ -50,10 +57,14 @@ export function ThemeToggle() {
     root.classList.remove("light", "dark");
     if (next === "light") root.classList.add("light");
     if (next === "dark") root.classList.add("dark");
-    if (next === "system") {
-      localStorage.removeItem(STORAGE_KEY);
-    } else {
-      localStorage.setItem(STORAGE_KEY, next);
+    try {
+      if (next === "system") {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      }
+    } catch {
+      // Ignore storage errors in private browsing / restricted webviews.
     }
     setOpen(false);
   };
@@ -87,7 +98,7 @@ export function ThemeToggle() {
         <DrawerHeader>
           <DrawerTitle>{t("title")}</DrawerTitle>
         </DrawerHeader>
-        <ul className="flex flex-col gap-1 pb-2">
+        <ul className="flex flex-col gap-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {THEME_OPTIONS.map(({ value, Icon }) => {
             const isActive = value === theme;
             return (

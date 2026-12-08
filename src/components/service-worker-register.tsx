@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 const MANUAL_RELOAD_FLAG = "mylist-manual-sw-reload";
@@ -17,11 +17,16 @@ const UPDATE_CHECK_COOLDOWN_MS = 5 * 60 * 1000;
  */
 export function ServiceWorkerRegister() {
   const t = useTranslations("pwa");
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
+    let unmounted = false;
     let registration: ServiceWorkerRegistration | undefined;
     let hadController = Boolean(navigator.serviceWorker.controller);
     let lastCheckAt = Date.now();
@@ -41,12 +46,13 @@ export function ServiceWorkerRegister() {
         // Ignore storage restrictions in private contexts.
       }
 
-      toast(t("updateAvailableTitle"), {
+      const translate = tRef.current;
+      toast(translate("updateAvailableTitle"), {
         id: "sw-update-available",
-        description: t("updateAvailableBody"),
+        description: translate("updateAvailableBody"),
         duration: 15_000,
         action: {
-          label: t("reloadNow"),
+          label: translate("reloadNow"),
           onClick: () => window.location.reload(),
         },
       });
@@ -64,7 +70,7 @@ export function ServiceWorkerRegister() {
       navigator.serviceWorker
         .register("/sw.js")
         .then((reg) => {
-          registration = reg;
+          if (!unmounted) registration = reg;
         })
         .catch((err) => {
           console.warn("[sw] registration failed", err);
@@ -81,11 +87,12 @@ export function ServiceWorkerRegister() {
     }
 
     return () => {
+      unmounted = true;
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("load", register);
     };
-  }, [t]);
+  }, []);
 
   return null;
 }

@@ -230,45 +230,54 @@ export async function changePassword(input: ChangePasswordInput): Promise<Change
     };
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, errorKey: "notSignedIn" };
-  if (!user.email) return { ok: false, errorKey: "noEmailOnAccount" };
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { ok: false, errorKey: "notSignedIn" };
+    if (!user.email) return { ok: false, errorKey: "noEmailOnAccount" };
 
-  // Re-authenticate to confirm the user actually knows the current password.
-  // Supabase replays this as a fresh sign-in and rotates the session cookies,
-  // which is fine — the same user stays signed in.
-  const { error: signInError } = await supabase.auth.signInWithPassword({
-    email: user.email,
-    password: parsed.data.currentPassword,
-  });
-  if (signInError) {
-    return {
-      ok: false,
-      errorKey: "currentPasswordWrong",
-      fieldErrors: { currentPassword: "currentPasswordWrong" },
-    };
-  }
-
-  const { error: updateError } = await supabase.auth.updateUser({
-    password: parsed.data.newPassword,
-  });
-  if (updateError) {
-    const lower = updateError.message.toLowerCase();
-    if (lower.includes("weak password")) {
-      return { ok: false, errorKey: "weakPassword", fieldErrors: { newPassword: "weakPassword" } };
-    }
-    if (lower.includes("same as the existing")) {
+    // Re-authenticate to confirm the user actually knows the current password.
+    // Supabase replays this as a fresh sign-in and rotates the session cookies,
+    // which is fine — the same user stays signed in.
+    const { error: signInError } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: parsed.data.currentPassword,
+    });
+    if (signInError) {
       return {
         ok: false,
-        errorKey: "newPasswordSameAsOld",
-        fieldErrors: { newPassword: "newPasswordSameAsOld" },
+        errorKey: "currentPasswordWrong",
+        fieldErrors: { currentPassword: "currentPasswordWrong" },
       };
     }
-    return { ok: false, errorKey: "updatePasswordFailed" };
-  }
 
-  return { ok: true };
+    const { error: updateError } = await supabase.auth.updateUser({
+      password: parsed.data.newPassword,
+    });
+    if (updateError) {
+      const lower = updateError.message.toLowerCase();
+      if (lower.includes("weak password")) {
+        return {
+          ok: false,
+          errorKey: "weakPassword",
+          fieldErrors: { newPassword: "weakPassword" },
+        };
+      }
+      if (lower.includes("same as the existing")) {
+        return {
+          ok: false,
+          errorKey: "newPasswordSameAsOld",
+          fieldErrors: { newPassword: "newPasswordSameAsOld" },
+        };
+      }
+      return { ok: false, errorKey: "updatePasswordFailed" };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    console.error("[changePassword] unexpected error:", err);
+    return { ok: false, errorKey: "unexpectedError" };
+  }
 }

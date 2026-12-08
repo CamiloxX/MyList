@@ -5,6 +5,7 @@ import type { AddToLibraryInput } from "@/features/library/schemas";
 import type { AiringStatus } from "@/lib/airing-status";
 import { getAnilistBanner } from "@/lib/anilist/banner";
 import { getAnilistNextEpisode } from "@/lib/anilist/next-episode";
+import { isValidIsoCalendarDate } from "@/lib/dates";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { getJikanAnimeById } from "@/lib/jikan/anime";
 import {
@@ -22,6 +23,16 @@ import { getTmdbTvAiringStatus, getTmdbTvNextEpisode, type TmdbSeason } from "@/
 import { getTmdbTrailer } from "@/lib/tmdb/videos";
 import { type DetailProviders, type NextEpisodeInfo, resolveAnimeStreaming } from "./detail-data";
 import { fetchTitleRatings } from "./ratings";
+
+/** Validates that `(source, kind)` is a supported pair and `sourceId` is a positive integer string. */
+export function isValidTitleTarget(source: string, kind: string, sourceId: string): boolean {
+  if (!/^\d+$/.test(sourceId)) return false;
+  const num = Number.parseInt(sourceId, 10);
+  if (!Number.isFinite(num) || num <= 0) return false;
+  if (source === "tmdb") return kind === "movie" || kind === "tv";
+  if (source === "anilist") return kind === "anime";
+  return false;
+}
 
 /**
  * Normalized title data for the "not yet in your library" preview page. Carries
@@ -107,7 +118,7 @@ function yearFromDate(date: string | null | undefined): number | null {
 }
 
 function fmtScore(value: number | null | undefined): string | null {
-  return typeof value === "number" && value > 0 ? value.toFixed(1) : null;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value.toFixed(1) : null;
 }
 
 function backdrop(path: string | null | undefined): string | null {
@@ -117,13 +128,16 @@ function backdrop(path: string | null | undefined): string | null {
 /**
  * Fetches and normalizes a not-yet-added title from its source, plus its
  * trailer, airing state, OMDb ratings, streaming providers and next episode
- * (in parallel). Returns null on base failure so the caller can 404 gracefully.
+ * (in parallel). Returns null on invalid target or base failure so the caller
+ * can 404 gracefully.
  */
 export async function loadTitlePreview(
   source: string,
   kind: string,
   sourceId: string,
 ): Promise<TitlePreview | null> {
+  if (!isValidTitleTarget(source, kind, sourceId)) return null;
+
   const [base, trailer, airing, ratings, providers, nextEpisode] = await Promise.all([
     loadBase(source, kind, sourceId),
     fetchTrailer(source, kind, sourceId),
@@ -193,7 +207,7 @@ async function fetchNextEpisode(
   try {
     if (source === "tmdb" && kind === "tv") {
       const ep = await getTmdbTvNextEpisode(sourceId);
-      if (!ep?.airDate) return null;
+      if (!ep?.airDate || !isValidIsoCalendarDate(ep.airDate)) return null;
       return {
         seasonNumber: ep.seasonNumber,
         episodeNumber: ep.episodeNumber,
@@ -203,11 +217,13 @@ async function fetchNextEpisode(
     }
     if (source === "anilist" && kind === "anime") {
       const ep = await getAnilistNextEpisode(sourceId);
-      if (!ep) return null;
+      if (!ep || !Number.isFinite(ep.airingAt)) return null;
+      const date = new Date(ep.airingAt * 1000);
+      if (Number.isNaN(date.getTime())) return null;
       return {
         seasonNumber: null,
         episodeNumber: ep.episode,
-        airDateIso: new Date(ep.airingAt * 1000).toISOString(),
+        airDateIso: date.toISOString(),
         hasExactTime: true,
       };
     }

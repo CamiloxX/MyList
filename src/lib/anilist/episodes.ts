@@ -82,6 +82,18 @@ export function parseStreamingEpisodeTitle(
   return { episodeNumber: fallbackNumber, title: trimmed };
 }
 
+function safeEpisodeHttpsUrl(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const upgraded = trimmed.replace(/^http:\/\//i, "https://");
+  try {
+    const parsed = new URL(upgraded);
+    return parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Merges AniList `streamingEpisodes` metadata with known total/airing episode
  * counts into a contiguous, capped list of `SeasonEpisodeItem` entries.
@@ -100,10 +112,8 @@ export function buildAnimeEpisodeItems(input: {
 
   for (const [index, entry] of input.streamingEpisodes.entries()) {
     const parsed = parseStreamingEpisodeTitle(entry.title, index + 1);
-    const rawThumb = entry.thumbnail?.trim() || null;
-    const thumbnailUrl = rawThumb ? rawThumb.replace(/^http:\/\//i, "https://") : null;
-    const rawWatchUrl = entry.url?.trim() || null;
-    const watchUrl = rawWatchUrl ? rawWatchUrl.replace(/^http:\/\//i, "https://") : null;
+    const thumbnailUrl = safeEpisodeHttpsUrl(entry.thumbnail);
+    const watchUrl = safeEpisodeHttpsUrl(entry.url);
     const site = entry.site?.trim() || null;
 
     const item: SeasonEpisodeItem = {
@@ -135,9 +145,19 @@ export function buildAnimeEpisodeItems(input: {
     if (epNum > maxStreaming) maxStreaming = epNum;
   }
 
-  const knownCap =
-    input.totalEpisodes ??
-    (input.nextAiringEpisode && input.nextAiringEpisode > 1 ? input.nextAiringEpisode - 1 : 0);
+  const safeTotal =
+    typeof input.totalEpisodes === "number" &&
+    Number.isFinite(input.totalEpisodes) &&
+    input.totalEpisodes > 0
+      ? Math.floor(input.totalEpisodes)
+      : null;
+  const safeNext =
+    typeof input.nextAiringEpisode === "number" &&
+    Number.isFinite(input.nextAiringEpisode) &&
+    input.nextAiringEpisode > 1
+      ? Math.floor(input.nextAiringEpisode) - 1
+      : 0;
+  const knownCap = safeTotal ?? safeNext;
   const targetCount = Math.min(200, Math.max(maxStreaming, knownCap));
 
   if (targetCount === 0 && byEp.size === 0) return [];
@@ -168,15 +188,12 @@ export function buildAnimeEpisodeItems(input: {
   return result;
 }
 
+const NUMERIC_ID_RE = /^\d+$/;
+
 const loadAnilistEpisodes = cache(
   async (
-    sourceId: string,
+    idNum: number,
   ): Promise<{ totalEpisodes: number | null; episodes: SeasonEpisodeItem[] }> => {
-    const idNum = Number.parseInt(sourceId, 10);
-    if (!Number.isFinite(idNum) || idNum <= 0) {
-      return { totalEpisodes: null, episodes: [] };
-    }
-
     try {
       const raw = await anilistQuery<unknown>(
         ANILIST_EPISODES_QUERY,
@@ -211,5 +228,13 @@ const loadAnilistEpisodes = cache(
 export async function getAnilistEpisodes(
   sourceId: string,
 ): Promise<{ totalEpisodes: number | null; episodes: SeasonEpisodeItem[] }> {
-  return loadAnilistEpisodes(sourceId);
+  const trimmed = sourceId.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) {
+    return { totalEpisodes: null, episodes: [] };
+  }
+  const idNum = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(idNum) || idNum <= 0) {
+    return { totalEpisodes: null, episodes: [] };
+  }
+  return loadAnilistEpisodes(idNum);
 }

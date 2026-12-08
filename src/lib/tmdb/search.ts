@@ -14,12 +14,21 @@ export type { TmdbSearchResult } from "./schemas";
  * ranking; English-only hits are appended after, deduped by media_type+id.
  */
 export async function searchTmdb(query: string, page = 1): Promise<TmdbSearchResult[]> {
-  if (!query.trim()) return [];
+  const trimmed = query.trim().slice(0, 200);
+  if (!trimmed) return [];
+  const safePage = Number.isInteger(page) && page >= 1 ? Math.min(page, 500) : 1;
 
-  const [esResults, enResults] = await Promise.all([
-    fetchSearchPage(query, page, "es-ES"),
-    fetchSearchPage(query, page, "en-US"),
+  const [esOutcome, enOutcome] = await Promise.allSettled([
+    fetchSearchPage(trimmed, safePage, "es-ES"),
+    fetchSearchPage(trimmed, safePage, "en-US"),
   ]);
+
+  if (esOutcome.status === "rejected" && enOutcome.status === "rejected") {
+    throw esOutcome.reason;
+  }
+
+  const esResults = esOutcome.status === "fulfilled" ? esOutcome.value : [];
+  const enResults = enOutcome.status === "fulfilled" ? enOutcome.value : [];
 
   const seen = new Set<string>();
   const merged: TmdbSearchResult[] = [];

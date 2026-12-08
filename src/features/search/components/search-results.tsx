@@ -5,8 +5,20 @@ import { searchTmdb } from "@/lib/tmdb/search";
 import { MediaCard } from "./media-card";
 
 export async function SearchResults({ query }: { query: string }) {
-  const [results, libraryKeys] = await Promise.all([searchTmdb(query), getLibraryItemKeys()]);
-  const t = await getTranslations("search");
+  const [tmdbOutcome, libraryKeys, t, tErrors] = await Promise.all([
+    searchTmdb(query)
+      .then((data) => ({ ok: true as const, data }))
+      .catch(() => ({ ok: false as const })),
+    getLibraryItemKeys().catch(() => new Set<string>()),
+    getTranslations("search"),
+    getTranslations("errors"),
+  ]);
+
+  if (!tmdbOutcome.ok) {
+    return <EmptyState title={tErrors("title")} description={tErrors("description")} />;
+  }
+
+  const results = tmdbOutcome.data;
 
   if (results.length === 0) {
     return <EmptyState title={t("noResultsTmdb", { query })} />;

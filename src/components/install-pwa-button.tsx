@@ -90,7 +90,7 @@ export function InstallPwaButton() {
           <DrawerHeader>
             <DrawerTitle>{t("iosTitle")}</DrawerTitle>
           </DrawerHeader>
-          <div className="flex flex-col gap-4 px-4 pb-6">
+          <div className="flex flex-col gap-4 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <p className="text-sm text-muted-foreground">{t("iosIntro")}</p>
             <ol className="flex flex-col gap-3 text-sm">
               <li className="flex items-start gap-3">
@@ -126,12 +126,12 @@ export function InstallPwaButton() {
   const handleInstall = async () => {
     try {
       await installEvent.prompt();
-      const choice = await installEvent.userChoice;
-      if (choice.outcome === "accepted") {
-        setInstallEvent(null);
-      }
+      await installEvent.userChoice;
     } catch {
       // User dismissed before the prompt resolved — nothing to do.
+    } finally {
+      // BeforeInstallPromptEvent.prompt() can only be invoked once per event instance.
+      setInstallEvent(null);
     }
   };
 

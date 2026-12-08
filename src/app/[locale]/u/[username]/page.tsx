@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
 import { AuthorAside } from "@/components/author-aside";
 import { getPublicProfileByUsername } from "@/features/profile/queries";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     titles: profile.overview.totalEntries,
     hours: profile.overview.totalHours,
   });
-  const image = profile.avatarUrl ?? undefined;
+  const image = normalizePosterSrc(profile.avatarUrl) ?? undefined;
 
   return {
     title,
@@ -63,6 +64,7 @@ export default async function PublicProfilePage({ params }: Props) {
   const format = await getFormatter();
 
   const { overview, streak, topGenres, topRated, recent, badges } = profile;
+  const avatarSrc = normalizePosterSrc(profile.avatarUrl);
   const isEmpty = overview.totalEntries === 0;
   const maxGenre = topGenres.reduce((m, g) => Math.max(m, g.count), 0);
 
@@ -71,7 +73,7 @@ export default async function PublicProfilePage({ params }: Props) {
       <header className="flex flex-col items-center gap-1">
         <AuthorAside
           name={profile.displayName}
-          avatarUrl={profile.avatarUrl}
+          avatarUrl={avatarSrc}
           badges={badges}
           variant="sidebar"
           chip={`@${profile.username}`}
@@ -107,26 +109,30 @@ export default async function PublicProfilePage({ params }: Props) {
             <section className="flex flex-col gap-3">
               <h2 className="text-base font-medium">{t("profile.public.topRatedTitle")}</h2>
               <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-                {topRated.map((item) => (
-                  <li key={item.id} className="flex flex-col gap-1.5">
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-muted">
-                      {item.poster_url ? (
-                        <Image
-                          src={item.poster_url}
-                          alt={t("posters.alt", { title: item.title })}
-                          fill
-                          sizes="(min-width: 640px) 130px, 33vw"
-                          className="object-cover"
-                        />
-                      ) : null}
-                      <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                        <StarIcon className="size-3 fill-amber-400 text-amber-400" aria-hidden />
-                        {item.bestRating}
-                      </span>
-                    </div>
-                    <span className="truncate text-xs font-medium">{item.title}</span>
-                  </li>
-                ))}
+                {topRated.map((item) => {
+                  const posterSrc = normalizePosterSrc(item.poster_url);
+                  return (
+                    <li key={item.id} className="flex flex-col gap-1.5">
+                      <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-muted">
+                        {posterSrc ? (
+                          <Image
+                            src={posterSrc}
+                            alt={t("posters.alt", { title: item.title })}
+                            fill
+                            sizes="(min-width: 640px) 130px, 33vw"
+                            className="object-cover"
+                            unoptimized={!isNextImageOptimizable(posterSrc)}
+                          />
+                        ) : null}
+                        <span className="absolute right-1 top-1 flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                          <StarIcon className="size-3 fill-amber-400 text-amber-400" aria-hidden />
+                          {item.bestRating}
+                        </span>
+                      </div>
+                      <span className="truncate text-xs font-medium">{item.title}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}
@@ -157,27 +163,31 @@ export default async function PublicProfilePage({ params }: Props) {
             <section className="flex flex-col gap-3">
               <h2 className="text-base font-medium">{t("profile.public.recentTitle")}</h2>
               <ul className="grid grid-cols-4 gap-3 sm:grid-cols-8">
-                {recent.map((item) => (
-                  <li key={item.id} className="flex flex-col gap-1">
-                    <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-muted">
-                      {item.posterUrl ? (
-                        <Image
-                          src={item.posterUrl}
-                          alt={t("posters.alt", { title: item.title })}
-                          fill
-                          sizes="(min-width: 640px) 80px, 25vw"
-                          className="object-cover"
-                        />
-                      ) : null}
-                    </div>
-                    <span className="truncate text-[10px] text-muted-foreground">
-                      {format.dateTime(new Date(`${item.watchedOn}T12:00:00Z`), {
-                        day: "numeric",
-                        month: "short",
-                      })}
-                    </span>
-                  </li>
-                ))}
+                {recent.map((item) => {
+                  const posterSrc = normalizePosterSrc(item.posterUrl);
+                  return (
+                    <li key={item.id} className="flex flex-col gap-1">
+                      <div className="relative aspect-[2/3] overflow-hidden rounded-md bg-muted">
+                        {posterSrc ? (
+                          <Image
+                            src={posterSrc}
+                            alt={t("posters.alt", { title: item.title })}
+                            fill
+                            sizes="(min-width: 640px) 80px, 25vw"
+                            className="object-cover"
+                            unoptimized={!isNextImageOptimizable(posterSrc)}
+                          />
+                        ) : null}
+                      </div>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {format.dateTime(new Date(`${item.watchedOn}T12:00:00Z`), {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}

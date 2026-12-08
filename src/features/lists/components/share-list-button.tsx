@@ -2,7 +2,7 @@
 
 import { GlobeIcon, LinkIcon, LockIcon, Share2Icon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -10,6 +10,10 @@ import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/lib/utils";
 import { setListVisibility } from "../actions";
 import type { ListVisibility } from "../constants";
+
+export function isShareAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
 
 /**
  * Share control with three visibility states:
@@ -33,10 +37,17 @@ export function ShareListButton({
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    setVisibility(initialVisibility);
+  }, [initialVisibility]);
+
   const shareUrl = () => `${window.location.origin}/${locale}/share/${listId}`;
 
   const copyLink = async () => {
     try {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
       await navigator.clipboard.writeText(shareUrl());
       toast.success(t("copied"));
     } catch {
@@ -49,10 +60,13 @@ export function ShareListButton({
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({ title, url: shareUrl() });
-      } catch {
-        // User dismissed the sheet (or it failed) — nothing else to do.
+        return;
+      } catch (err) {
+        // User intentionally cancelled the native share sheet.
+        if (isShareAbortError(err)) return;
+        // Otherwise (e.g. NotAllowedError if transient activation expired
+        // during the async visibility update), fall back to copying the link.
       }
-      return;
     }
     await copyLink();
   };

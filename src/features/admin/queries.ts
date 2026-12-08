@@ -37,6 +37,9 @@ function parseCriterion(raw: unknown): BadgeCriterion {
  * because the admin edits the underlying row.
  */
 export async function getBadgesForAdmin(): Promise<AdminBadge[]> {
+  const isAdmin = await isCurrentUserAdmin();
+  if (!isAdmin) return [];
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("badges")

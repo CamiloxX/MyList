@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import type { AiringStatus } from "@/lib/airing-status";
 import { anilistQuery } from "@/lib/anilist/client";
@@ -69,20 +70,30 @@ export type JikanAiring = {
   broadcastDay: string | null;
 };
 
-async function fetchAiringMedia(malId: string) {
-  const id = Number.parseInt(malId, 10);
-  if (!Number.isFinite(id) || id <= 0) return null;
+const NUMERIC_ID_RE = /^\d+$/;
 
+const loadAiringMedia = cache(async (id: number) => {
   const raw = await anilistQuery<unknown>(AIRING_QUERY, { id }, { revalidate: 3600 });
   const parsed = airingQuerySchema.parse(raw);
   return parsed.byMal?.media[0] ?? parsed.byAl?.media[0] ?? null;
+});
+
+async function fetchAiringMedia(malId: string) {
+  const trimmed = malId.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return null;
+  const id = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return loadAiringMedia(id);
 }
 
-function formatJstWeekdayPlural(unixSeconds: number): string {
+function formatJstWeekdayPlural(unixSeconds: number): string | null {
+  if (!Number.isFinite(unixSeconds) || unixSeconds <= 0) return null;
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return null;
   const weekday = new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     timeZone: "Asia/Tokyo",
-  }).format(new Date(unixSeconds * 1000));
+  }).format(date);
   return `${weekday}s`;
 }
 

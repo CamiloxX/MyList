@@ -15,7 +15,7 @@ import {
 import { enUS, es } from "date-fns/locale";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -44,6 +44,12 @@ export function Calendar({ value, onSelect }: Props) {
   const today = useMemo(() => stripTime(new Date()), []);
   const [viewMonth, setViewMonth] = useState<Date>(() => startOfMonth(selected ?? today));
 
+  useEffect(() => {
+    if (selected) {
+      setViewMonth(startOfMonth(selected));
+    }
+  }, [selected]);
+
   const monthLabel = useMemo(() => {
     const raw = format(viewMonth, "LLLL yyyy", { locale: dfnsLocale });
     return raw.charAt(0).toUpperCase() + raw.slice(1);
@@ -63,7 +69,9 @@ export function Calendar({ value, onSelect }: Props) {
         >
           <ChevronLeftIcon className="size-4" aria-hidden />
         </button>
-        <span className="text-sm font-medium">{monthLabel}</span>
+        <span aria-live="polite" className="text-sm font-medium">
+          {monthLabel}
+        </span>
         <button
           type="button"
           onClick={() => setViewMonth((d) => addMonths(d, 1))}
@@ -77,22 +85,25 @@ export function Calendar({ value, onSelect }: Props) {
       <div className="grid grid-cols-7 gap-y-1 px-1">
         {weekDays.map((day) => (
           <div
-            key={day}
+            key={day.key}
             className="flex h-7 items-center justify-center text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
           >
-            {day}
+            {day.label}
           </div>
         ))}
 
         {days.map((date) => {
+          const iso = format(date, "yyyy-MM-dd");
           const inMonth = isSameMonth(date, viewMonth);
           const isToday = isSameDay(date, today);
           const isSelected = selected ? isSameDay(date, selected) : false;
           return (
             <button
-              key={date.toISOString()}
+              key={iso}
               type="button"
-              onClick={() => onSelect(format(date, "yyyy-MM-dd"))}
+              onClick={() => onSelect(iso)}
+              aria-label={format(date, "PPP", { locale: dfnsLocale })}
+              aria-current={isToday ? "date" : undefined}
               className={cn(
                 "relative flex size-8 items-center justify-center rounded-md text-sm transition-colors",
                 !inMonth && "text-muted-foreground/40",
@@ -111,7 +122,10 @@ export function Calendar({ value, onSelect }: Props) {
       <footer className="flex justify-center pt-1">
         <button
           type="button"
-          onClick={() => onSelect(format(today, "yyyy-MM-dd"))}
+          onClick={() => {
+            setViewMonth(startOfMonth(today));
+            onSelect(format(today, "yyyy-MM-dd"));
+          }}
           className="rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           {t("today")}
@@ -131,12 +145,12 @@ function stripTime(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-function buildWeekdayLabels(dfnsLocale: Locale): string[] {
+function buildWeekdayLabels(dfnsLocale: Locale): Array<{ key: number; label: string }> {
   const start = startOfWeek(new Date(), { locale: dfnsLocale });
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
-    return format(d, "eeeeee", { locale: dfnsLocale });
+    return { key: i, label: format(d, "eeeeee", { locale: dfnsLocale }) };
   });
 }
 

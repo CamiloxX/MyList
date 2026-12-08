@@ -41,7 +41,9 @@ export async function anilistQuery<T>(
 
   const cachedInit: RequestInit = {
     next:
-      options.revalidate === false ? { revalidate: 0 } : { revalidate: options.revalidate ?? 3600 },
+      options.revalidate === false || options.revalidate === 0
+        ? { revalidate: 0 }
+        : { revalidate: options.revalidate ?? 3600 },
   };
   const timeoutMs = options.timeoutMs ?? 8000;
   const body = JSON.stringify({ query, variables: variables ?? {} });
@@ -70,9 +72,14 @@ export async function anilistQuery<T>(
     }
 
     if (response.ok) {
-      const payload = (await response.json()) as GraphqlResponse<T>;
-      if (!payload.data) {
-        if (payload.errors && payload.errors.length > 0) {
+      let payload: GraphqlResponse<T> | null = null;
+      try {
+        payload = (await response.json()) as GraphqlResponse<T> | null;
+      } catch {
+        throw new Error("AniList returned invalid JSON response");
+      }
+      if (!payload || typeof payload !== "object" || !payload.data) {
+        if (payload && Array.isArray(payload.errors) && payload.errors.length > 0) {
           const msg = payload.errors.map((e) => e.message ?? "unknown").join("; ");
           throw new Error(`AniList GraphQL error: ${msg}`);
         }
@@ -82,9 +89,11 @@ export async function anilistQuery<T>(
     }
 
     if (response.status === 429 || response.status >= 500) {
+      const delayMs = getRetryDelayMs(response, attempt);
+      await response.body?.cancel().catch(() => undefined);
       lastError = new Error(`AniList ${response.status} ${response.statusText}`);
       if (attempt < 2) {
-        await new Promise((resolve) => setTimeout(resolve, getRetryDelayMs(response, attempt)));
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
       continue;
     }

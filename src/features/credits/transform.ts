@@ -343,9 +343,14 @@ export function selectTopWorksPreservingLibrary(
   watchedCount: number;
   inLibraryCount: number;
 } {
+  const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : 48;
+  if (safeLimit === 0) {
+    return { works: [], watchedCount: 0, inLibraryCount: 0 };
+  }
+
   const sortedAll = [...allWorks].sort((a, b) => b.popularityWeight - a.popularityWeight);
   const full = attachLibraryMatchesToWorks(sortedAll, libraryRows);
-  if (full.works.length <= limit) return full;
+  if (full.works.length <= safeLimit) return full;
 
   const inLib: FilmographyWork[] = [];
   const unseen: FilmographyWork[] = [];
@@ -357,8 +362,8 @@ export function selectTopWorksPreservingLibrary(
     }
   }
 
-  const keptInLib = inLib.slice(0, limit);
-  const fillCount = Math.max(0, limit - keptInLib.length);
+  const keptInLib = inLib.slice(0, safeLimit);
+  const fillCount = Math.max(0, safeLimit - keptInLib.length);
   const selected = [...keptInLib, ...unseen.slice(0, fillCount)].sort(
     (a, b) => b.popularityWeight - a.popularityWeight,
   );

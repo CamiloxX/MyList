@@ -46,7 +46,7 @@ function DrawerContent({ className, children, ...props }: DrawerPrimitive.Popup.
         <DrawerPrimitive.Popup
           data-slot="drawer-content"
           className={cn(
-            "mx-auto flex max-h-[85vh] w-full max-w-2xl flex-col gap-4 rounded-t-2xl bg-popover p-4 pt-3 text-popover-foreground ring-1 ring-foreground/10 shadow-2xl outline-none duration-300 data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom",
+            "mx-auto flex max-h-[85dvh] w-full max-w-2xl flex-col gap-4 rounded-t-2xl bg-popover p-4 pt-3 text-popover-foreground ring-1 ring-foreground/10 shadow-2xl outline-none duration-300 data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom",
             className,
           )}
           {...props}

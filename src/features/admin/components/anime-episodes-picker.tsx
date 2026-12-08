@@ -41,9 +41,14 @@ export function AnimeEpisodesPicker({
       setResults([]);
       return;
     }
+    let cancelled = false;
     startSearch(async () => {
-      setResults(await searchTitlesForBadge(q, "anime"));
+      const next = await searchTitlesForBadge(q, "anime");
+      if (!cancelled) setResults(next);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [debounced]);
 
   const handleSelect = (item: BadgeTitleResult) => {

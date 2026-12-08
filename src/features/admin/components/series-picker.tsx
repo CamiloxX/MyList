@@ -60,9 +60,14 @@ export function SeriesPicker({
       setResults([]);
       return;
     }
+    let cancelled = false;
     startSearch(async () => {
-      setResults(await searchSeriesForBadge(q));
+      const next = await searchSeriesForBadge(q);
+      if (!cancelled) setResults(next);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [debounced]);
 
   // Load seasons whenever a series is selected (incl. on mount in edit mode).
@@ -72,8 +77,10 @@ export function SeriesPicker({
       setSeasons([]);
       return;
     }
+    let cancelled = false;
     startSeasons(async () => {
       const detail = await getSeriesSeasonsForBadge(value.sourceId);
+      if (cancelled) return;
       setSeasons(detail.seasons);
       // Edit mode opens with only an id; show the resolved series title.
       if (!selectedLabel && detail.title) setSelectedLabel(detail.title);
@@ -84,6 +91,9 @@ export function SeriesPicker({
         onChange({ ...value, season: first.season });
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, [value.sourceId]);
 
   const handleSelect = (item: BadgeSeriesResult) => {

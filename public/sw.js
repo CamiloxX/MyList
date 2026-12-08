@@ -5,7 +5,7 @@
 //  - Navigations (HTML): network-first, falling back to cache then "/" offline.
 //  - Everything else (APIs, cross-origin TMDB/Supabase): pass-through.
 
-const VERSION = "v28";
+const VERSION = "v29";
 const CACHE = `mylist-${VERSION}`;
 // Dedicated static page precached at install; "/" stays cached too as a
 // second-chance fallback for navigations that were cached earlier.

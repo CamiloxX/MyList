@@ -30,6 +30,7 @@ export function ListSettings({ list }: { list: ListInfo }) {
         toast.error(result.error);
         return;
       }
+      setMenuOpen(false);
       toast.success(t("deleted"));
       router.push("/lists");
     });

@@ -97,6 +97,7 @@ export function parseWikidataBindings(
   };
 
   for (const row of bindings) {
+    if (!row || typeof row !== "object") continue;
     const rawImdb = row.imdb?.value?.trim();
     if (!imdbId && rawImdb && IMDB_ID_RE.test(rawImdb)) {
       imdbId = rawImdb;
@@ -156,7 +157,7 @@ function readClaimsMap(entity: unknown): Record<string, RawClaimStatement[] | un
 }
 
 function activeStatements(statements: ReadonlyArray<RawClaimStatement> | undefined) {
-  if (!statements || statements.length === 0) return [];
+  if (!Array.isArray(statements) || statements.length === 0) return [];
   const filtered = statements.filter((stmt) => stmt && stmt.rank !== "deprecated");
   // Wikidata gives canonical/updated external slugs "preferred" rank over legacy "normal" entries.
   return filtered.sort((a, b) => {
@@ -245,7 +246,10 @@ export function parseWikidataEntities(
     for (const stmt of activeStatements(claims.P444)) {
       const scoreRaw = stmt.mainsnak?.datavalue?.value;
       if (typeof scoreRaw !== "string") continue;
-      const byQid = readEntityValueId(stmt.qualifiers?.P447?.[0]?.datavalue?.value);
+      const p447Qualifiers = stmt.qualifiers?.P447;
+      const byQid = Array.isArray(p447Qualifiers)
+        ? readEntityValueId(p447Qualifiers[0]?.datavalue?.value)
+        : null;
       if (!byQid) continue;
 
       if (byQid === WIKIDATA_SOURCE_QIDS.imdb && !scores.imdb) {
@@ -297,9 +301,9 @@ export function parseRottenTomatoesHtml(html: string): {
   if (!critics) {
     const ldScripts = extractJsonLdBlocks(html);
     for (const block of ldScripts) {
-      const ratingValue = readAggregateRatingValue(block);
-      if (ratingValue !== null) {
-        critics = parseHundredScaleScore(String(ratingValue));
+      const info = readAggregateRatingInfo(block);
+      if (info) {
+        critics = parseAggregateHundredScore(info);
         if (critics) break;
       }
     }
@@ -314,9 +318,9 @@ export function parseRottenTomatoesHtml(html: string): {
  */
 export function parseMetacriticHtml(html: string): string | null {
   for (const block of extractJsonLdBlocks(html)) {
-    const ratingValue = readAggregateRatingValue(block);
-    if (ratingValue !== null) {
-      const parsed = parseHundredScaleScore(String(ratingValue));
+    const info = readAggregateRatingInfo(block);
+    if (info) {
+      const parsed = parseAggregateHundredScore(info);
       if (parsed) return parsed;
     }
   }
@@ -512,11 +516,16 @@ function extractJsonLdBlocks(html: string): unknown[] {
   return blocks;
 }
 
-function readAggregateRatingValue(node: unknown): number | string | null {
+type AggregateRatingInfo = {
+  value: number | string;
+  bestRating: number | string | null;
+};
+
+function readAggregateRatingInfo(node: unknown): AggregateRatingInfo | null {
   if (!node || typeof node !== "object") return null;
   if (Array.isArray(node)) {
     for (const item of node) {
-      const nested = readAggregateRatingValue(item);
+      const nested = readAggregateRatingInfo(item);
       if (nested !== null) return nested;
     }
     return null;
@@ -525,10 +534,31 @@ function readAggregateRatingValue(node: unknown): number | string | null {
   const record = node as Record<string, unknown>;
   const agg = record.aggregateRating;
   if (agg && typeof agg === "object" && !Array.isArray(agg)) {
-    const val = (agg as Record<string, unknown>).ratingValue;
+    const aggRecord = agg as Record<string, unknown>;
+    const val = aggRecord.ratingValue;
     if (typeof val === "number" || typeof val === "string") {
-      return val;
+      const best =
+        typeof aggRecord.bestRating === "number" || typeof aggRecord.bestRating === "string"
+          ? aggRecord.bestRating
+          : null;
+      return { value: val, bestRating: best };
     }
   }
   return null;
+}
+
+function parseAggregateHundredScore(info: AggregateRatingInfo): string | null {
+  const bestNum =
+    info.bestRating !== null ? Number.parseFloat(String(info.bestRating).trim()) : null;
+  if (bestNum === 10) {
+    const valNum = Number.parseFloat(String(info.value).trim().replace(",", "."));
+    if (Number.isFinite(valNum) && valNum >= 0 && valNum <= 10) {
+      return String(Math.round(valNum * 10));
+    }
+  }
+  return parseHundredScaleScore(String(info.value));
+}
+
+function readAggregateRatingValue(node: unknown): number | string | null {
+  return readAggregateRatingInfo(node)?.value ?? null;
 }

@@ -59,10 +59,19 @@ export function toJson(payload: ExportPayload): string {
   return JSON.stringify(payload, null, 2);
 }
 
-function csvEscape(value: unknown): string {
+const FORMULA_PREFIX_RE = /^[\t\r ]*[=+\-@]|^[\t\r]/;
+
+/**
+ * Escapes a single CSV cell per RFC 4180 and neutralizes spreadsheet formula
+ * injection (`=`, `+`, `-`, `@`, `\t`, `\r`, including leading spaces before
+ * formula operators) by prefixing an apostrophe so Excel/Sheets treat it as
+ * literal text.
+ */
+export function csvEscape(value: unknown): string {
   if (value === null || value === undefined) return "";
-  const s = String(value);
-  if (s.includes(",") || s.includes("\n") || s.includes('"')) {
+  const raw = String(value);
+  const s = FORMULA_PREFIX_RE.test(raw) ? `'${raw}` : raw;
+  if (s.includes(",") || s.includes("\n") || s.includes("\r") || s.includes('"')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
@@ -146,7 +155,7 @@ export function toCsv(payload: ExportPayload): string {
     }
   }
 
-  return `﻿${rows.join("\r\n")}\r\n`;
+  return `\uFEFF${rows.join("\r\n")}\r\n`;
 }
 
 /**
@@ -208,7 +217,7 @@ export function toTxt(payload: ExportPayload, locale: "es" | "en"): string {
           if (entry.rating !== null) parts.push(`★ ${entry.rating}/10`);
           if (entry.platform) parts.push(entry.platform);
           lines.push(`      - ${parts.join(" · ")}`);
-          if (entry.notes) lines.push(`        " ${entry.notes.replace(/\n/g, " ")}"`);
+          if (entry.notes) lines.push(`        " ${entry.notes.replace(/[\r\n]+/g, " ")}"`);
         }
       }
     }

@@ -7,17 +7,12 @@ import { buttonVariants } from "@/components/ui/button";
 import { BarList, EmptyHint, KindHoursBar, StatTile } from "@/features/stats/components/charts";
 import {
   type ActivityStats,
-  getActivityStats,
-  getLibraryBreakdown,
-  getTopOfYear,
-  getTopRatedMedia,
-  getUserOverview,
-  getYearlyStats,
+  getStatsPageData,
   type TopRatedItem,
   type YearlyStat,
 } from "@/features/stats/queries";
 import { Link } from "@/i18n/navigation";
-import { currentYear } from "@/lib/dates";
+import { bogotaYear } from "@/lib/dates";
 import { loadingDemoDelay } from "@/lib/loading-demo";
 import { cn } from "@/lib/utils";
 
@@ -25,16 +20,13 @@ export const dynamic = "force-dynamic";
 
 export default async function StatsPage() {
   await loadingDemoDelay();
-  const t = await getTranslations();
-  const locale = (await getLocale()) === "en" ? "en" : "es";
-  const [overview, topRated, topOfYear, activity, breakdown, yearly] = await Promise.all([
-    getUserOverview(),
-    getTopRatedMedia(5),
-    getTopOfYear(Number.parseInt(currentYear(), 10), 5),
-    getActivityStats(),
-    getLibraryBreakdown(locale),
-    getYearlyStats(locale),
-  ]);
+  const year = bogotaYear();
+  const [t, rawLocale] = await Promise.all([getTranslations(), getLocale()]);
+  const locale = rawLocale === "en" ? "en" : "es";
+  const { overview, topRated, topOfYear, activity, breakdown, yearly } = await getStatsPageData(
+    year,
+    locale,
+  );
 
   if (overview.totalEntries === 0) {
     return (
@@ -47,8 +39,6 @@ export default async function StatsPage() {
       </div>
     );
   }
-
-  const year = Number.parseInt(currentYear(), 10);
 
   return (
     <div className="flex flex-col gap-8">
@@ -260,14 +250,14 @@ function YearBar({
   max: number;
   barClass: string;
 }) {
+  const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
+  const safeMax = Number.isFinite(max) && max > 0 ? max : 1;
+  const widthPct = safeValue > 0 ? Math.min(100, Math.max(1.5, (safeValue / safeMax) * 100)) : 0;
   return (
     <div className="flex items-center gap-3 text-xs">
       <span className="w-14 shrink-0 text-muted-foreground">{label}</span>
       <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn("h-full rounded-full", barClass)}
-          style={{ width: `${Math.max(1.5, (value / max) * 100)}%` }}
-        />
+        <div className={cn("h-full rounded-full", barClass)} style={{ width: `${widthPct}%` }} />
       </div>
       <span className="w-12 shrink-0 text-right tabular-nums text-muted-foreground">{value}</span>
     </div>

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { loadBadgeMap } from "@/features/badges/catalog";
 import { pushNewBadges } from "@/features/badges/push-notify";
+import { matchesImageMagicBytes } from "@/features/profile/image-validation";
 import { safeActionError } from "@/lib/action-error";
 import { jikanPoster, jikanTitle, searchJikan } from "@/lib/jikan/search";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
@@ -98,7 +99,7 @@ export async function updateBadge(id: string, input: BadgeFormInput): Promise<Ad
   if (!admin.ok) return admin;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("badges")
     .update({
       name: parsed.data.name,
@@ -108,8 +109,11 @@ export async function updateBadge(id: string, input: BadgeFormInput): Promise<Ad
       sort_order: parsed.data.sortOrder,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("admin.updateBadge", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
 
   revalidatePath("/admin");
   revalidatePath("/badges");
@@ -124,11 +128,14 @@ export async function toggleBadgeActive(id: string, isActive: boolean): Promise<
   if (!admin.ok) return admin;
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("badges")
     .update({ is_active: isActive, updated_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("admin.toggleBadgeActive", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
 
   revalidatePath("/admin");
   revalidatePath("/badges");
@@ -166,28 +173,32 @@ export async function uploadBadgeIcon(
 ): Promise<AdminActionResult> {
   if (!badgeIdSchema.safeParse(badgeId).success) return { ok: false, error: INVALID_DATA };
 
+  const admin = await requireAdmin();
+  if (!admin.ok) return admin;
+
   const file = formData.get("file");
   if (!(file instanceof Blob)) return { ok: false, error: INVALID_DATA };
   const mime = file.type;
   if (!ALLOWED_BADGE_ICON_MIME.includes(mime as AllowedBadgeIconMime)) {
     return { ok: false, error: "Formato no soportado (png, jpg o webp)" };
   }
-  if (file.size > MAX_BADGE_ICON_BYTES) {
+  if (file.size <= 0 || file.size > MAX_BADGE_ICON_BYTES) {
     return { ok: false, error: "La imagen es demasiado grande (máx 1 MB)" };
   }
-
-  const admin = await requireAdmin();
-  if (!admin.ok) return admin;
+  if (!(await matchesImageMagicBytes(file, mime as AllowedBadgeIconMime))) {
+    return { ok: false, error: INVALID_DATA };
+  }
 
   const supabase = await createClient();
+  const { data: existingBadge } = await supabase
+    .from("badges")
+    .select("id")
+    .eq("id", badgeId)
+    .maybeSingle();
+  if (!existingBadge) return { ok: false, error: INVALID_DATA };
+
   const ext = BADGE_ICON_EXT[mime as AllowedBadgeIconMime];
   const path = `${badgeId}.${ext}`;
-
-  // Clear other formats so a png→webp switch doesn't leave a stale file behind.
-  const others = (Object.values(BADGE_ICON_EXT) as string[]).filter((e) => e !== ext);
-  if (others.length > 0) {
-    await supabase.storage.from("badge-icons").remove(others.map((e) => `${badgeId}.${e}`));
-  }
 
   const { error: uploadError } = await supabase.storage
     .from("badge-icons")
@@ -204,6 +215,12 @@ export async function uploadBadgeIcon(
     .eq("id", badgeId);
   if (error) return { ok: false, error: safeActionError("admin.uploadBadgeIcon", error) };
 
+  // Clear other formats only after upload + DB update succeed.
+  const others = (Object.values(BADGE_ICON_EXT) as string[]).filter((e) => e !== ext);
+  if (others.length > 0) {
+    await supabase.storage.from("badge-icons").remove(others.map((e) => `${badgeId}.${e}`));
+  }
+
   revalidatePath("/admin");
   revalidatePath("/badges");
   return { ok: true };
@@ -218,11 +235,14 @@ export async function removeBadgeIcon(badgeId: string): Promise<AdminActionResul
   await supabase.storage
     .from("badge-icons")
     .remove(Object.values(BADGE_ICON_EXT).map((ext) => `${badgeId}.${ext}`));
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("badges")
     .update({ icon_url: null, updated_at: new Date().toISOString() })
-    .eq("id", badgeId);
+    .eq("id", badgeId)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("admin.removeBadgeIcon", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
 
   revalidatePath("/admin");
   revalidatePath("/badges");
@@ -246,7 +266,7 @@ export type BadgeSeriesResult = {
 export async function searchSeriesForBadge(query: string): Promise<BadgeSeriesResult[]> {
   const admin = await requireAdmin();
   if (!admin.ok) return [];
-  const q = query.trim();
+  const q = query.trim().slice(0, 120);
   if (q.length < 2) return [];
   try {
     const results = await searchTmdb(q);
@@ -287,7 +307,7 @@ export async function searchTitlesForBadge(
 ): Promise<BadgeTitleResult[]> {
   const admin = await requireAdmin();
   if (!admin.ok) return [];
-  const q = query.trim();
+  const q = query.trim().slice(0, 120);
   if (q.length < 2) return [];
   try {
     if (type === "anime") {
@@ -318,6 +338,8 @@ export async function searchTitlesForBadge(
 export type BadgeSeasonOption = { season: number; name: string };
 export type BadgeSeriesDetail = { title: string | null; seasons: BadgeSeasonOption[] };
 
+const TMDB_ID_RE = /^[0-9]{1,20}$/;
+
 /**
  * Series title + seasons for the `title_season` picker. The title lets the edit
  * view show the chosen series by name instead of its numeric id.
@@ -325,8 +347,9 @@ export type BadgeSeriesDetail = { title: string | null; seasons: BadgeSeasonOpti
 export async function getSeriesSeasonsForBadge(sourceId: string): Promise<BadgeSeriesDetail> {
   const admin = await requireAdmin();
   if (!admin.ok) return { title: null, seasons: [] };
-  if (!sourceId.trim()) return { title: null, seasons: [] };
-  const detail = await getTmdbTvSummary(sourceId);
+  const cleanId = sourceId.trim();
+  if (!TMDB_ID_RE.test(cleanId)) return { title: null, seasons: [] };
+  const detail = await getTmdbTvSummary(cleanId);
   if (!detail) return { title: null, seasons: [] };
   return {
     title: detail.name,
@@ -385,11 +408,16 @@ export type GrantUser = {
   avatarUrl: string | null;
 };
 
+/** Escapes PostgreSQL LIKE/ILIKE pattern metacharacters (`\`, `%`, `_`). */
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 /** Searches users by display name for the manual-grant tool. */
 export async function searchUsersForGrant(query: string): Promise<GrantUser[]> {
   const admin = await requireAdmin();
   if (!admin.ok) return [];
-  const q = query.trim();
+  const q = query.trim().slice(0, 100);
   if (q.length < 2) return [];
 
   // Service-role: the blanket profiles read policy is removed (security
@@ -399,7 +427,7 @@ export async function searchUsersForGrant(query: string): Promise<GrantUser[]> {
   const { data, error } = await supabase
     .from("profiles")
     .select("id, display_name, avatar_url")
-    .ilike("display_name", `%${q}%`)
+    .ilike("display_name", `%${escapeLikePattern(q)}%`)
     .order("display_name", { ascending: true })
     .limit(8);
   if (error || !data) return [];
@@ -514,8 +542,14 @@ export async function setListOfficial(
   // getSharedList), so forcing visibility='public' here is unnecessary and would
   // leave a user's previously private list permanently public in Discover even
   // after it is de-officialized.
-  const { error } = await supabase.from("lists").update({ is_official: official }).eq("id", listId);
+  const { data, error } = await supabase
+    .from("lists")
+    .update({ is_official: official })
+    .eq("id", listId)
+    .select("id")
+    .maybeSingle();
   if (error) return { ok: false, error: safeActionError("admin.setListOfficial", error) };
+  if (!data) return { ok: false, error: INVALID_DATA };
 
   revalidatePath("/admin");
   revalidatePath("/lists");

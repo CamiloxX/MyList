@@ -16,6 +16,7 @@ import { ShareListButton } from "@/features/lists/components/share-list-button";
 import { SortListMenu } from "@/features/lists/components/sort-list-menu";
 import { getListWithItems } from "@/features/lists/queries";
 import { Link, redirect } from "@/i18n/navigation";
+import { isNextImageOptimizable, normalizePosterSrc } from "@/lib/image-domains";
 import { loadingDemoDelay } from "@/lib/loading-demo";
 import { cn } from "@/lib/utils";
 
@@ -59,8 +60,8 @@ export default async function ListDetailPage({
         />
       ) : null}
 
-      <header className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
             <span className="truncate">{data.name}</span>
             {data.isOfficial ? (
@@ -100,48 +101,51 @@ export default async function ListDetailPage({
         <EmptyState title={t("lists.emptyList")} />
       ) : (
         <ul className="flex flex-col gap-3">
-          {data.items.map((item, index) => (
-            <li
-              key={item.id}
-              className="flex items-center gap-4 rounded-xl border bg-card p-3 shadow-sm"
-            >
-              {data.isOwner ? (
-                <ReorderItemButtons
-                  listId={data.id}
-                  mediaItemId={item.id}
-                  isFirst={index === 0}
-                  isLast={index === data.items.length - 1}
-                />
-              ) : null}
-              <Link
-                href={`/library/${item.id}`}
-                className="relative aspect-[2/3] w-16 shrink-0 overflow-hidden rounded-md bg-muted"
+          {data.items.map((item, index) => {
+            const posterSrc = normalizePosterSrc(item.poster_url);
+            return (
+              <li
+                key={item.id}
+                className="flex items-center gap-2.5 rounded-xl border bg-card p-3 shadow-sm sm:gap-4"
               >
-                {item.poster_url ? (
-                  <Image
-                    src={item.poster_url}
-                    alt={t("posters.alt", { title: item.title })}
-                    fill
-                    sizes="64px"
-                    className="object-cover"
+                {data.isOwner ? (
+                  <ReorderItemButtons
+                    listId={data.id}
+                    mediaItemId={item.id}
+                    isFirst={index === 0}
+                    isLast={index === data.items.length - 1}
                   />
                 ) : null}
-              </Link>
-              <Link
-                href={`/library/${item.id}`}
-                className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-              >
-                <span className="truncate font-medium">{item.title}</span>
-                <Badge variant="secondary">{t(`kinds.${item.kind}`)}</Badge>
-                {item.year ? (
-                  <span className="text-xs text-muted-foreground">{item.year}</span>
+                <Link
+                  href={`/library/${item.id}`}
+                  className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4"
+                >
+                  <div className="relative aspect-[2/3] w-16 shrink-0 overflow-hidden rounded-md bg-muted">
+                    {posterSrc ? (
+                      <Image
+                        src={posterSrc}
+                        alt={t("posters.alt", { title: item.title })}
+                        fill
+                        sizes="64px"
+                        unoptimized={!isNextImageOptimizable(posterSrc)}
+                        className="object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="truncate font-medium">{item.title}</span>
+                    <Badge variant="secondary">{t(`kinds.${item.kind}`)}</Badge>
+                    {item.year ? (
+                      <span className="text-xs text-muted-foreground">{item.year}</span>
+                    ) : null}
+                  </div>
+                </Link>
+                {data.isOwner ? (
+                  <RemoveFromListButton listId={data.id} mediaItemId={item.id} />
                 ) : null}
-              </Link>
-              {data.isOwner ? (
-                <RemoveFromListButton listId={data.id} mediaItemId={item.id} />
-              ) : null}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

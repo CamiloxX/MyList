@@ -65,7 +65,10 @@ export async function WatchOrderList({
         const isLast = i === entries.length - 1;
 
         return (
-          <li key={`${entry.source}-${entry.sourceId}`} className="flex gap-3 sm:gap-4">
+          <li
+            key={`${entry.source}-${entry.kind}-${entry.sourceId}`}
+            className="flex gap-3 sm:gap-4"
+          >
             {/* Timeline rail: numbered node + connector line down to the next one. */}
             <div className="flex flex-col items-center" aria-hidden>
               <span

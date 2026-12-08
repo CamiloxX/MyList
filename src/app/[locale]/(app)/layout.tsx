@@ -41,18 +41,20 @@ export default async function AppLayout({
     redirect({ href: "/login", locale });
   }
 
-  const { data: profile } = user
-    ? await supabase.from("profiles").select("is_admin").eq("id", user.id).maybeSingle()
-    : { data: null };
+  const [{ data: profile }, t, requestHeaders] = await Promise.all([
+    user
+      ? supabase.from("profiles").select("is_admin").eq("id", user.id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    getTranslations(),
+    headers(),
+  ]);
   const isAdmin = profile?.is_admin ?? false;
-
-  const t = await getTranslations();
 
   // Device-based shell: desktops get the new sidebar "v2" experience; phones
   // keep the existing top-header + bottom-nav design exactly as it was. We
   // branch on the User-Agent (the device), not the viewport, because the
   // requirement is "v2 only on desktop, leave mobile untouched".
-  const isMobile = isMobileUserAgent((await headers()).get("user-agent"));
+  const isMobile = isMobileUserAgent(requestHeaders.get("user-agent"));
 
   if (!isMobile) {
     const displayName = (user?.user_metadata?.display_name as string | undefined) ?? "";
@@ -89,7 +91,9 @@ export default async function AppLayout({
               {/* Content gutter so pages don't stick to the sidebar. The library
                   page breaks out of this padding (it ships its own full-width
                   Topbar) via a `-mx-4 -my-6 md:-m-6` wrapper — keep in sync if this changes. */}
-              <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-6 md:pb-6">{children}</main>
+              <main className="min-w-0 flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
+                {children}
+              </main>
             </div>
             <BottomNav isAdmin={isAdmin} />
             {user ? <ChatLauncher viewerId={user.id} viewerIsAdmin={isAdmin} /> : null}
@@ -132,7 +136,7 @@ export default async function AppLayout({
               <div className="flex items-center justify-end gap-1">
                 <ThemeToggle />
                 <InstallPwaButton />
-                <nav className="hidden items-center gap-1 md:flex">
+                <nav aria-label={t("nav.primary")} className="hidden items-center gap-1 md:flex">
                   {navLinks.map((link) => (
                     <Link
                       key={link.href}
@@ -147,7 +151,7 @@ export default async function AppLayout({
               </div>
             </div>
           </header>
-          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:pb-6">
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6">
             {children}
           </main>
           <BottomNav isAdmin={isAdmin} />

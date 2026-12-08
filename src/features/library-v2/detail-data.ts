@@ -3,14 +3,16 @@ import "server-only";
 import { z } from "zod";
 import { getTitleBadges } from "@/features/badges/queries";
 import type { BadgeWithStatus } from "@/features/badges/types";
-import { getMediaWatchUrl } from "@/features/library/actions";
+import { resolveMediaWatchUrl } from "@/features/library/actions";
 import { getListsForItem } from "@/features/lists/queries";
 import type { AiringStatus } from "@/lib/airing-status";
 import { getAnilistBanner } from "@/lib/anilist/banner";
 import { getAnilistNextEpisode } from "@/lib/anilist/next-episode";
+import { isValidIsoCalendarDate } from "@/lib/dates";
 import { getJikanAiringStatus } from "@/lib/jikan/airing";
 import { getJikanTrailer } from "@/lib/jikan/videos";
 import type { OmdbRatings } from "@/lib/omdb/schemas";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbFetch } from "@/lib/tmdb/client";
 import type { WatchProvidersForTitle } from "@/lib/tmdb/discover";
@@ -59,23 +61,26 @@ export type SeriesDetailData = {
   lists: Awaited<ReturnType<typeof getListsForItem>>;
   ratings: OmdbRatings | null;
   titleBadges: BadgeWithStatus[];
+  genreNames: string[];
+  backdropUrl: string | null;
 };
 
+const uuidSchema = z.string().uuid();
+
 /**
- * Loads everything the desktop detail view needs for one library item, mirroring
- * the data the existing /library/[id] page already shows (watch URL, trailer,
- * providers, airing state, next episode, list memberships) — re-composed here so
- * the prototype stays isolated and doesn't touch the existing page. Returns null
- * when the item doesn't exist.
+ * Loads everything the desktop detail view needs for one library item in a
+ * single parallel fan-out, avoiding duplicate provider/DB lookups and
+ * sequential waterfalls. Returns null for invalid UUIDs or missing items.
  */
 export async function loadSeriesDetail(id: string): Promise<SeriesDetailData | null> {
+  if (!uuidSchema.safeParse(id).success) return null;
+
   const supabase = await createClient();
   const { data: item } = await supabase.from("media_items").select("*").eq("id", id).maybeSingle();
   if (!item) return null;
 
   const [
-    watchUrl,
-    { data: entries },
+    entries,
     trailer,
     providers,
     airing,
@@ -83,13 +88,23 @@ export async function loadSeriesDetail(id: string): Promise<SeriesDetailData | n
     lists,
     ratings,
     titleBadges,
+    genreNames,
+    backdropUrl,
   ] = await Promise.all([
-    getMediaWatchUrl(id).catch(() => null),
-    supabase
-      .from("watch_entries")
-      .select("id, watched_on, rating, platform, notes, season_number")
-      .eq("media_item_id", id)
-      .order("watched_on", { ascending: false }),
+    fetchAllRows<WatchEntry>(
+      (from, to) =>
+        supabase
+          .from("watch_entries")
+          .select("id, watched_on, rating, platform, notes, season_number")
+          .eq("media_item_id", id)
+          .order("watched_on", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to) as unknown as PromiseLike<{
+          data: WatchEntry[] | null;
+          error: { message: string } | null;
+        }>,
+    ).catch(() => [] as WatchEntry[]),
     fetchTrailerFor(item.source, item.kind, item.source_id),
     fetchWatchProviders(item.source, item.kind, item.source_id),
     fetchAiringStatus(item.source, item.kind, item.source_id),
@@ -97,11 +112,15 @@ export async function loadSeriesDetail(id: string): Promise<SeriesDetailData | n
     getListsForItem(item.id),
     fetchTitleRatings(item.source, item.kind, item.source_id),
     getTitleBadges(item),
+    resolveGenreNames(item),
+    getBackdropUrl(item),
   ]);
+
+  const watchUrl = await resolveMediaWatchUrl(item, providers).catch(() => null);
 
   return {
     item,
-    entries: entries ?? [],
+    entries,
     watchUrl,
     trailer,
     providers,
@@ -110,6 +129,8 @@ export async function loadSeriesDetail(id: string): Promise<SeriesDetailData | n
     lists,
     ratings,
     titleBadges,
+    genreNames,
+    backdropUrl,
   };
 }
 
@@ -119,6 +140,7 @@ export async function loadSeriesDetail(id: string): Promise<SeriesDetailData | n
 const tmdbBackdropSchema = z.object({ backdrop_path: z.string().nullable().optional() });
 
 async function fetchTmdbBackdropPath(kind: "movie" | "tv", id: string): Promise<string | null> {
+  if (!/^\d+$/.test(id)) return null;
   try {
     const raw = await tmdbFetch<unknown>(`/${kind}/${id}`, { revalidate: 86400 });
     return tmdbBackdropSchema.parse(raw).backdrop_path ?? null;
@@ -165,7 +187,7 @@ export function getSourceScore(item: MediaItem): string | null {
   const raw = item.raw_metadata as Record<string, unknown> | null;
   if (!raw) return null;
   const value = typeof raw.vote_average === "number" ? raw.vote_average : raw.score;
-  return typeof value === "number" && value > 0 ? value.toFixed(1) : null;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value.toFixed(1) : null;
 }
 
 /** Resolves the stored genre ids/names into display labels. Anime genres are
@@ -207,10 +229,10 @@ async function fetchWatchProviders(
   sourceId: string,
 ): Promise<DetailProviders> {
   if (source === "tmdb" && (kind === "movie" || kind === "tv")) {
+    const numericId = Number.parseInt(sourceId, 10);
+    if (!Number.isFinite(numericId) || numericId <= 0) return null;
     const { getWatchProvidersForTitle } = await import("@/lib/tmdb/discover");
-    const data = await getWatchProvidersForTitle(Number.parseInt(sourceId, 10), kind, "CO").catch(
-      () => null,
-    );
+    const data = await getWatchProvidersForTitle(numericId, kind, "CO").catch(() => null);
     return data ? { type: "tmdb", data } : null;
   }
   if (source === "anilist" && kind === "anime") {
@@ -246,7 +268,7 @@ async function fetchNextEpisode(
 ): Promise<NextEpisodeInfo | null> {
   if (source === "tmdb" && kind === "tv") {
     const ep = await getTmdbTvNextEpisode(sourceId);
-    if (!ep?.airDate) return null;
+    if (!ep?.airDate || !isValidIsoCalendarDate(ep.airDate)) return null;
     return {
       seasonNumber: ep.seasonNumber,
       episodeNumber: ep.episodeNumber,
@@ -256,11 +278,13 @@ async function fetchNextEpisode(
   }
   if (source === "anilist" && kind === "anime") {
     const ep = await getAnilistNextEpisode(sourceId);
-    if (!ep) return null;
+    if (!ep || !Number.isFinite(ep.airingAt)) return null;
+    const date = new Date(ep.airingAt * 1000);
+    if (Number.isNaN(date.getTime())) return null;
     return {
       seasonNumber: null,
       episodeNumber: ep.episode,
-      airDateIso: new Date(ep.airingAt * 1000).toISOString(),
+      airDateIso: date.toISOString(),
       hasExactTime: true,
     };
   }

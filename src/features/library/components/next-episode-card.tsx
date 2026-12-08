@@ -37,14 +37,15 @@ export function NextEpisodeCard({
     return () => clearInterval(id);
   }, []);
 
-  const target = new Date(airDateIso).getTime();
-  const diff = now == null ? null : target - now;
+  const parsedTime = new Date(airDateIso).getTime();
+  const target = Number.isFinite(parsedTime) ? parsedTime : null;
+  const diff = now == null || target == null ? null : target - now;
   // "Soon" = within ~36h, so today/tomorrow episodes glow; otherwise calm blue.
   const isSoon = diff != null && diff <= 1.5 * DAY;
   const isPast = diff != null && diff < 0;
 
   let countdown: string | null = null;
-  if (now != null && diff != null && !isPast) {
+  if (now != null && target != null && diff != null && !isPast) {
     countdown = format.relativeTime(new Date(target), {
       now,
       unit: diff < DAY ? "hour" : "day",

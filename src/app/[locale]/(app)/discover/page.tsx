@@ -101,7 +101,7 @@ export default async function DiscoverPage({ searchParams }: DiscoverPageProps) 
           </div>
 
           <Suspense
-            key={`${filters.tab}:${filters.type}:${filters.genre ?? ""}:${filters.provider ?? ""}:${filters.region}:${filters.page}`}
+            key={`${filters.tab}:${filters.type}:${filters.genre ?? ""}:${filters.year ?? ""}:${filters.provider ?? ""}:${filters.region}:${filters.page}`}
             fallback={<ResultsSkeleton />}
           >
             <ResultsSection
@@ -141,7 +141,10 @@ async function ResultsSection({
     tab === "trending"
       ? await getTrendingFor(type, { page, region, provider })
       : await getByGenreFor(type, genre, year, { page, region, provider });
-  const hasMore = list.items.length >= PAGE_SIZE_THRESHOLD;
+  // TMDB `/trending/{type}/week` returns a single 20-item chart regardless of
+  // `page`, so omit Next when trending TMDB without a provider filter.
+  const supportsPagination = !(tab === "trending" && type !== "anime" && !provider);
+  const hasMore = supportsPagination && list.items.length >= PAGE_SIZE_THRESHOLD;
 
   return (
     <>
@@ -190,8 +193,11 @@ async function FiltersBar({
 }
 
 async function ForYouSection({ region }: { region: DiscoverRegion }) {
-  const t = await getTranslations("discover.forYou");
-  const result = await getForYou();
+  const [t, result, hdrs] = await Promise.all([
+    getTranslations("discover.forYou"),
+    getForYou(),
+    headers(),
+  ]);
   const isEmpty = result.movies.length === 0 && result.tv.length === 0 && result.anime.length === 0;
 
   if (isEmpty) {
@@ -206,7 +212,7 @@ async function ForYouSection({ region }: { region: DiscoverRegion }) {
 
   // Desktop renders the v2 auto-scrolling carousels (same look the library had);
   // mobile keeps the existing enriched card lists exactly as before.
-  if (!isMobileUserAgent((await headers()).get("user-agent"))) {
+  if (!isMobileUserAgent(hdrs.get("user-agent"))) {
     return (
       <div className="flex flex-col gap-6">
         {fallbackNotice}

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { changePassword } from "@/features/auth/actions";
 import { type ChangePasswordInput, changePasswordSchema } from "@/features/auth/schemas";
+import { isStaleDeploymentError } from "@/features/auth/utils";
 import { cn } from "@/lib/utils";
 
 type FieldName = keyof ChangePasswordInput;
@@ -37,21 +38,31 @@ export function ChangePasswordForm() {
 
   const onSubmit = handleSubmit((values) => {
     startTransition(async () => {
-      const result = await changePassword(values);
-      if (result.ok) {
-        toast.success(t("settings.security.successToast"));
-        reset();
-        return;
-      }
-      toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
-      if (result.fieldErrors) {
-        for (const [field, key] of Object.entries(result.fieldErrors)) {
-          if (key) {
-            setError(field as FieldName, {
-              message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
-            });
+      try {
+        const result = await changePassword(values);
+        if (result.ok) {
+          toast.success(t("settings.security.successToast"));
+          reset();
+          return;
+        }
+        toast.error(t(`auth.errors.${result.errorKey}` as "auth.errors.reviewFields"));
+        if (result.fieldErrors) {
+          for (const [field, key] of Object.entries(result.fieldErrors)) {
+            if (key) {
+              setError(field as FieldName, {
+                message: t(`auth.errors.${key}` as "auth.errors.invalidEmail"),
+              });
+            }
           }
         }
+      } catch (error) {
+        if (isStaleDeploymentError(error)) {
+          toast.info(t("auth.errors.appUpdatedReloading"));
+          window.location.reload();
+          return;
+        }
+        console.error("[ChangePasswordForm] changePassword failed:", error);
+        toast.error(t("auth.errors.networkError"));
       }
     });
   });

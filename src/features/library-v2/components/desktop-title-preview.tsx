@@ -22,12 +22,9 @@ import { hasAnyExternalRating } from "@/lib/ratings/parsers";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbImage } from "@/lib/tmdb/images";
 import { cn } from "@/lib/utils";
-import { loadTitlePreview } from "../preview-data";
+import { isValidTitleTarget, loadTitlePreview } from "../preview-data";
 import { PreviewBackButton } from "./preview-back-button";
 import { WatchOrderSection } from "./watch-order-section";
-
-const SOURCES = new Set(["tmdb", "anilist"]);
-const KINDS = new Set(["movie", "tv", "anime"]);
 
 /**
  * Title preview for a recommendation/discover/search result. If the user
@@ -47,7 +44,7 @@ export async function DesktopTitlePreview({
   kind: string;
   sourceId: string;
 }) {
-  if (!SOURCES.has(source) || !KINDS.has(kind)) notFound();
+  if (!isValidTitleTarget(source, kind, sourceId)) notFound();
   const src = source as "tmdb" | "anilist";
   const knd = kind as "movie" | "tv" | "anime";
 
@@ -71,11 +68,14 @@ export async function DesktopTitlePreview({
     }
   }
 
-  const preview = await loadTitlePreview(src, knd, sourceId);
+  const [preview, t, format] = await Promise.all([
+    loadTitlePreview(src, knd, sourceId),
+    getTranslations(),
+    getFormatter(),
+  ]);
   if (!preview) notFound();
 
   const hasExternalRatings = hasAnyExternalRating(preview.ratings);
-  const [t, format] = await Promise.all([getTranslations(), getFormatter()]);
   const backdropSrc = normalizePosterSrc(preview.backdropUrl);
   const posterSrc = normalizePosterSrc(preview.posterUrl);
   const isSeries = preview.kind === "tv" || preview.kind === "anime";
@@ -95,18 +95,20 @@ export async function DesktopTitlePreview({
       });
     }
     const airDate = new Date(preview.nextEpisode.airDateIso);
-    nextEpisodeDate = format.dateTime(airDate, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      timeZone: "America/Bogota",
-    });
-    if (preview.nextEpisode.hasExactTime) {
-      nextEpisodeTime = format.dateTime(airDate, {
-        hour: "numeric",
-        minute: "2-digit",
+    if (!Number.isNaN(airDate.getTime())) {
+      nextEpisodeDate = format.dateTime(airDate, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
         timeZone: "America/Bogota",
       });
+      if (preview.nextEpisode.hasExactTime) {
+        nextEpisodeTime = format.dateTime(airDate, {
+          hour: "numeric",
+          minute: "2-digit",
+          timeZone: "America/Bogota",
+        });
+      }
     }
   }
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { anilistQuery } from "./client";
 import {
   type AnimeStreamingProvider,
@@ -32,29 +33,40 @@ type StreamingQueryResult = {
   byAl?: { media?: Array<{ externalLinks?: StreamingLink[] | null }> | null } | null;
 };
 
+const NUMERIC_ID_RE = /^\d+$/;
+
+const loadAnilistStreamingProviders = cache(
+  async (id: number): Promise<AnimeStreamingProvider[]> => {
+    try {
+      const data = await anilistQuery<StreamingQueryResult>(
+        STREAMING_QUERY,
+        { id },
+        { revalidate: 86400 },
+      );
+      const malNode = Array.isArray(data.byMal?.media) ? data.byMal.media[0] : null;
+      const alNode = Array.isArray(data.byAl?.media) ? data.byAl.media[0] : null;
+      const links = malNode?.externalLinks ?? alNode?.externalLinks ?? [];
+      return parseAnilistStreamingLinks(links);
+    } catch (error) {
+      console.warn("[anilist-streaming] failed:", error);
+      return [];
+    }
+  },
+);
+
 /**
  * Streaming providers for an anime from AniList's `externalLinks` (filtered to
  * STREAMING), keyed by MAL or AniList id. Each carries the site name, a deep
  * link, an optional brand icon URL, and a validated hex color. Returns an empty
- * array on any failure or when there are no streaming links. Cached 24h.
+ * array on any failure or when there are no streaming links. Cached 24h +
+ * deduplicated per render via React.cache.
  */
 export async function getAnilistStreamingProviders(
   malId: string,
 ): Promise<AnimeStreamingProvider[]> {
-  const id = Number.parseInt(malId, 10);
-  if (!Number.isFinite(id) || id <= 0) return [];
-
-  try {
-    const data = await anilistQuery<StreamingQueryResult>(
-      STREAMING_QUERY,
-      { id },
-      { revalidate: 86400 },
-    );
-    const links =
-      data.byMal?.media?.[0]?.externalLinks ?? data.byAl?.media?.[0]?.externalLinks ?? [];
-    return parseAnilistStreamingLinks(links);
-  } catch (error) {
-    console.warn("[anilist-streaming] failed:", error);
-    return [];
-  }
+  const trimmed = malId.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return [];
+  const id = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(id) || id <= 0) return [];
+  return loadAnilistStreamingProviders(id);
 }

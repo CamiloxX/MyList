@@ -9,7 +9,7 @@ import { MonthPickerButton } from "@/features/stats/components/month-picker-butt
 import { getMonthEntries } from "@/features/stats/queries";
 import { Link } from "@/i18n/navigation";
 import {
-  currentYearMonth,
+  bogotaYearMonth,
   formatWatchedOn,
   formatYearMonth,
   parseYearMonth,
@@ -27,11 +27,10 @@ type MonthPageProps = {
 
 export default async function MonthPage({ params, searchParams }: MonthPageProps) {
   await loadingDemoDelay();
-  const { locale } = await params;
-  const { ym } = await searchParams;
-  const yearMonth = ym && parseYearMonth(ym) ? ym : currentYearMonth();
-  const summary = await getMonthEntries(yearMonth);
-  const t = await getTranslations();
+  const [{ locale }, { ym }] = await Promise.all([params, searchParams]);
+  const currentYm = bogotaYearMonth();
+  const yearMonth = ym && parseYearMonth(ym) ? ym : currentYm;
+  const [summary, t] = await Promise.all([getMonthEntries(yearMonth), getTranslations()]);
 
   if (!summary) {
     return (
@@ -43,7 +42,7 @@ export default async function MonthPage({ params, searchParams }: MonthPageProps
 
   const previous = shiftYearMonth(yearMonth, -1);
   const next = shiftYearMonth(yearMonth, +1);
-  const isCurrent = yearMonth === currentYearMonth();
+  const isCurrent = yearMonth === currentYm;
 
   return (
     <div className="flex flex-col gap-6">

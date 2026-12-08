@@ -1,6 +1,9 @@
 import "server-only";
 
+import { z } from "zod";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
+
+const uuidSchema = z.string().uuid();
 
 export type ListSummary = {
   id: string;
@@ -76,17 +79,20 @@ export type ListWithItems = {
  * the read-only /share view.
  */
 export async function getListWithItems(listId: string): Promise<ListWithItems | null> {
+  if (!uuidSchema.safeParse(listId).success) return null;
   const supabase = await createClient();
-  const { data: list } = await supabase
-    .from("lists")
-    .select("id, name, description, cover_url, visibility, is_official, user_id")
-    .eq("id", listId)
-    .maybeSingle();
+  const [listRes, authRes] = await Promise.all([
+    supabase
+      .from("lists")
+      .select("id, name, description, cover_url, visibility, is_official, user_id")
+      .eq("id", listId)
+      .maybeSingle(),
+    supabase.auth.getUser(),
+  ]);
+  const list = listRes.data;
   if (!list) return null;
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = authRes.data.user;
   const isOwner = Boolean(user) && list.user_id === user?.id;
 
   const { data: rows } = await supabase
@@ -95,7 +101,9 @@ export async function getListWithItems(listId: string): Promise<ListWithItems | 
     .eq("list_id", listId)
     .order("position", { ascending: true });
 
-  const items: ListItemMedia[] = (rows ?? []).map((r) => r.media_items as unknown as ListItemMedia);
+  const items: ListItemMedia[] = (rows ?? [])
+    .map((r) => r.media_items as unknown as ListItemMedia | null)
+    .filter((m): m is ListItemMedia => Boolean(m));
   return {
     id: list.id,
     name: list.name,
@@ -231,6 +239,7 @@ export type SharedList = {
  * owner or private data. Returns null for private/unknown lists.
  */
 export async function getSharedList(listId: string): Promise<SharedList | null> {
+  if (!uuidSchema.safeParse(listId).success) return null;
   const admin = createServiceRoleClient();
   const { data: list } = await admin
     .from("lists")
@@ -246,7 +255,9 @@ export async function getSharedList(listId: string): Promise<SharedList | null> 
     .eq("list_id", listId)
     .order("position", { ascending: true });
 
-  const items: ListItemMedia[] = (rows ?? []).map((r) => r.media_items as unknown as ListItemMedia);
+  const items: ListItemMedia[] = (rows ?? [])
+    .map((r) => r.media_items as unknown as ListItemMedia | null)
+    .filter((m): m is ListItemMedia => Boolean(m));
   return {
     name: list.name,
     description: list.description,

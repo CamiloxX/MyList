@@ -2,6 +2,7 @@ import "server-only";
 
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { sendPushToAll, sendPushToUserAdmin } from "./send";
+import { sanitizeNotificationPath } from "./url";
 
 export type DispatchSummary = {
   /** How many scheduled rows were due and processed this run. */
@@ -56,20 +57,25 @@ export async function dispatchDueNotifications(): Promise<DispatchSummary> {
     const payload = {
       title: row.title,
       body: row.body,
-      url: row.url || "/library",
+      url: sanitizeNotificationPath(row.url),
       tag: `scheduled:${row.id}`,
     };
 
-    const stats = row.target_user_id
-      ? await sendPushToUserAdmin(row.target_user_id, payload)
-      : await sendPushToAll(payload);
+    try {
+      const stats = row.target_user_id
+        ? await sendPushToUserAdmin(row.target_user_id, payload)
+        : await sendPushToAll(payload);
 
-    await admin.from("scheduled_notifications").update({ result: stats }).eq("id", row.id);
+      await admin.from("scheduled_notifications").update({ result: stats }).eq("id", row.id);
 
-    summary.processed += 1;
-    summary.sent += stats.sent;
-    summary.failed += stats.failed;
-    summary.pruned += stats.pruned;
+      summary.processed += 1;
+      summary.sent += stats.sent;
+      summary.failed += stats.failed;
+      summary.pruned += stats.pruned;
+    } catch (err) {
+      console.warn("[push] scheduled dispatch failed for row", row.id, err);
+      summary.processed += 1;
+    }
   }
 
   return summary;

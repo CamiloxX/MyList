@@ -2,6 +2,7 @@ import "server-only";
 
 import { discoverAnime, getAnimeGenres } from "@/lib/jikan/discover";
 import type { JikanAnime } from "@/lib/jikan/schemas";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { discoverMovies, discoverTv } from "@/lib/tmdb/discover";
 import type { TmdbMovie, TmdbTv } from "@/lib/tmdb/schemas";
@@ -34,12 +35,26 @@ export async function getForYou(): Promise<ForYouResult> {
     return { movies: [], tv: [], anime: [], fallback: true };
   }
 
-  const { data: items } = await supabase
-    .from("media_items")
-    .select("source, source_id, kind, genres")
-    .eq("user_id", user.id);
+  type LibraryRow = {
+    id: string;
+    source: string;
+    source_id: string;
+    kind: string;
+    genres: unknown;
+  };
+  const library = await fetchAllRows<LibraryRow>(
+    (from, to) =>
+      supabase
+        .from("media_items")
+        .select("id, source, source_id, kind, genres")
+        .eq("user_id", user.id)
+        .order("id", { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{
+        data: LibraryRow[] | null;
+        error: { message: string } | null;
+      }>,
+  ).catch(() => [] as LibraryRow[]);
 
-  const library = items ?? [];
   if (library.length === 0) {
     return await fallbackToTrending();
   }
@@ -91,31 +106,80 @@ export async function getForYou(): Promise<ForYouResult> {
       .filter((id): id is number => typeof id === "number");
   }
 
-  const [movies, tv, anime] = await Promise.all([
+  const [rawMovies, rawTv, rawAnime] = await Promise.all([
     topMovieGenres.length > 0
-      ? discoverMovies({ withGenres: topMovieGenres, sortBy: "popularity.desc", minVote: 6 })
-      : Promise.resolve([]),
+      ? discoverMovies({
+          withGenres: topMovieGenres,
+          sortBy: "popularity.desc",
+          minVote: 6,
+        }).catch(() => [] as TmdbMovie[])
+      : Promise.resolve([] as TmdbMovie[]),
     topTvGenres.length > 0
-      ? discoverTv({ withGenres: topTvGenres, sortBy: "popularity.desc", minVote: 6 })
-      : Promise.resolve([]),
+      ? discoverTv({
+          withGenres: topTvGenres,
+          sortBy: "popularity.desc",
+          minVote: 6,
+        }).catch(() => [] as TmdbTv[])
+      : Promise.resolve([] as TmdbTv[]),
     topAnimeGenreIds.length > 0
-      ? discoverAnime({ genres: topAnimeGenreIds, minScore: 7 })
-      : Promise.resolve([]),
+      ? discoverAnime({ genres: topAnimeGenreIds, minScore: 7 }).catch(() => [] as JikanAnime[])
+      : Promise.resolve([] as JikanAnime[]),
   ]);
 
+  let filteredMovies = rawMovies.filter((m) => !excludeMovieIds.has(String(m.id)));
+  let filteredTv = rawTv.filter((t) => !excludeTvIds.has(String(t.id)));
+
+  // TMDB `with_genres` comma-joins with AND; if combining top 3 genres yields
+  // sparse unowned picks, supplement with the user's #1 genre alone.
+  const [movieSupplement, tvSupplement] = await Promise.all([
+    filteredMovies.length < 4 && topMovieGenres.length > 1 && topMovieGenres[0] !== undefined
+      ? discoverMovies({
+          withGenres: [topMovieGenres[0]],
+          sortBy: "popularity.desc",
+          minVote: 6,
+        }).catch(() => [] as TmdbMovie[])
+      : Promise.resolve([] as TmdbMovie[]),
+    filteredTv.length < 4 && topTvGenres.length > 1 && topTvGenres[0] !== undefined
+      ? discoverTv({
+          withGenres: [topTvGenres[0]],
+          sortBy: "popularity.desc",
+          minVote: 6,
+        }).catch(() => [] as TmdbTv[])
+      : Promise.resolve([] as TmdbTv[]),
+  ]);
+
+  if (movieSupplement.length > 0) {
+    const seen = new Set(filteredMovies.map((m) => m.id));
+    for (const m of movieSupplement) {
+      if (!excludeMovieIds.has(String(m.id)) && !seen.has(m.id)) {
+        seen.add(m.id);
+        filteredMovies = [...filteredMovies, m];
+      }
+    }
+  }
+  if (tvSupplement.length > 0) {
+    const seen = new Set(filteredTv.map((t) => t.id));
+    for (const t of tvSupplement) {
+      if (!excludeTvIds.has(String(t.id)) && !seen.has(t.id)) {
+        seen.add(t.id);
+        filteredTv = [...filteredTv, t];
+      }
+    }
+  }
+
   return {
-    movies: movies.filter((m) => !excludeMovieIds.has(String(m.id))).slice(0, ITEMS_PER_KIND),
-    tv: tv.filter((t) => !excludeTvIds.has(String(t.id))).slice(0, ITEMS_PER_KIND),
-    anime: anime.filter((a) => !excludeAnimeIds.has(String(a.mal_id))).slice(0, ITEMS_PER_KIND),
+    movies: filteredMovies.slice(0, ITEMS_PER_KIND),
+    tv: filteredTv.slice(0, ITEMS_PER_KIND),
+    anime: rawAnime.filter((a) => !excludeAnimeIds.has(String(a.mal_id))).slice(0, ITEMS_PER_KIND),
     fallback: false,
   };
 }
 
 async function fallbackToTrending(): Promise<ForYouResult> {
   const [movies, tv, anime] = await Promise.all([
-    getTrendingFor("movie"),
-    getTrendingFor("tv"),
-    getTrendingFor("anime"),
+    getTrendingFor("movie").catch(() => ({ kind: "tmdb" as const, items: [] })),
+    getTrendingFor("tv").catch(() => ({ kind: "tmdb" as const, items: [] })),
+    getTrendingFor("anime").catch(() => ({ kind: "anime" as const, items: [] })),
   ]);
   return {
     movies:
@@ -136,7 +200,7 @@ async function fallbackToTrending(): Promise<ForYouResult> {
 
 function topN<K>(counts: Map<K, number>): K[] {
   return [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
+    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
     .slice(0, TOP_GENRES)
     .map(([key]) => key);
 }

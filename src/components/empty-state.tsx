@@ -23,7 +23,7 @@ export function EmptyState({ title, description, icon, action, size = "md", clas
     <div
       className={cn(
         "flex flex-col items-center gap-3 rounded-xl border border-dashed text-center",
-        size === "md" ? "p-12" : "p-6",
+        size === "md" ? "p-6 sm:p-12" : "p-6",
         className,
       )}
     >

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
@@ -30,15 +31,26 @@ export async function getLibraryItemKeys(): Promise<Set<LibraryItemKey>> {
   } = await supabase.auth.getUser();
   if (!user) return new Set();
 
-  const { data, error } = await supabase
-    .from("media_items")
-    .select("source, source_id, kind")
-    .eq("user_id", user.id);
-
-  if (error || !data) return new Set();
-  return new Set(
-    data.map((row) =>
-      libraryItemKey({ source: row.source, sourceId: row.source_id, kind: row.kind }),
-    ),
-  );
+  type KeyRow = { id: string; source: MediaSource; source_id: string; kind: MediaKind };
+  try {
+    const rows = await fetchAllRows<KeyRow>(
+      (from, to) =>
+        supabase
+          .from("media_items")
+          .select("id, source, source_id, kind")
+          .eq("user_id", user.id)
+          .order("id", { ascending: true })
+          .range(from, to) as unknown as PromiseLike<{
+          data: KeyRow[] | null;
+          error: { message: string } | null;
+        }>,
+    );
+    return new Set(
+      rows.map((row) =>
+        libraryItemKey({ source: row.source, sourceId: row.source_id, kind: row.kind }),
+      ),
+    );
+  } catch {
+    return new Set();
+  }
 }

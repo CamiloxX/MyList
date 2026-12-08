@@ -29,26 +29,31 @@ export function StatTile({
   );
 }
 
+function safeNonNegative(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function BarList({ items }: { items: { label: string; value: number }[] }) {
-  const max = Math.max(1, ...items.map((i) => i.value));
+  const max = Math.max(1, ...items.map((i) => safeNonNegative(i.value)));
   return (
     <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-      {items.map((item) => (
-        <div key={item.label} className="flex items-center gap-3 text-sm">
-          <span className="w-28 shrink-0 truncate" title={item.label}>
-            {item.label}
-          </span>
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-chart-2"
-              style={{ width: `${(item.value / max) * 100}%` }}
-            />
+      {items.map((item) => {
+        const value = safeNonNegative(item.value);
+        const pct = Math.min(100, (value / max) * 100);
+        return (
+          <div key={item.label} className="flex items-center gap-3 text-sm">
+            <span className="w-28 shrink-0 truncate" title={item.label}>
+              {item.label}
+            </span>
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+              <div className="h-full rounded-full bg-chart-2" style={{ width: `${pct}%` }} />
+            </div>
+            <span className="w-6 shrink-0 text-right tabular-nums text-muted-foreground">
+              {value}
+            </span>
           </div>
-          <span className="w-6 shrink-0 text-right tabular-nums text-muted-foreground">
-            {item.value}
-          </span>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -64,18 +69,21 @@ export function KindHoursBar({
   tvLabel: string;
   animeLabel: string;
 }) {
-  const total = Math.max(0.0001, hours.movie + hours.tv + hours.anime);
+  const movie = safeNonNegative(hours.movie);
+  const tv = safeNonNegative(hours.tv);
+  const anime = safeNonNegative(hours.anime);
+  const total = Math.max(0.0001, movie + tv + anime);
   const segments = [
-    { key: "movie", label: movieLabel, value: hours.movie, color: "bg-chart-1" },
-    { key: "tv", label: tvLabel, value: hours.tv, color: "bg-chart-2" },
-    { key: "anime", label: animeLabel, value: hours.anime, color: "bg-chart-4" },
+    { key: "movie", label: movieLabel, value: movie, color: "bg-chart-1" },
+    { key: "tv", label: tvLabel, value: tv, color: "bg-chart-2" },
+    { key: "anime", label: animeLabel, value: anime, color: "bg-chart-4" },
   ];
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
       <div className="flex h-3 overflow-hidden rounded-full bg-muted">
         {segments.map((segment) => {
-          const pct = (segment.value / total) * 100;
+          const pct = Math.min(100, (segment.value / total) * 100);
           if (pct <= 0) return null;
           return (
             <div

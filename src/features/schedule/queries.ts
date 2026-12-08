@@ -3,6 +3,8 @@ import "server-only";
 import { cache } from "react";
 import { z } from "zod";
 import { anilistQuery } from "@/lib/anilist/client";
+import { isValidIsoCalendarDate } from "@/lib/dates";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { tmdbFetch } from "@/lib/tmdb/client";
 import { tmdbImage } from "@/lib/tmdb/images";
@@ -142,8 +144,7 @@ const ANILIST_DISCOVER_AIRING_QUERY = `
 function extractMovieReleaseDate(rawMetadata: unknown): string | null {
   if (!rawMetadata || typeof rawMetadata !== "object" || Array.isArray(rawMetadata)) return null;
   const val = (rawMetadata as Record<string, unknown>).release_date;
-  if (typeof val !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return null;
-  return val;
+  return typeof val === "string" && isValidIsoCalendarDate(val) ? val : null;
 }
 
 /**
@@ -169,25 +170,60 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
 
   const loadPersonalBranch = async () => {
     const supabase = await createClient();
+    type LibraryRow = {
+      id: string;
+      source: string;
+      source_id: string;
+      kind: string;
+      title: string;
+      poster_url: string | null;
+      status: "watching" | "watched" | "pending" | "dropped";
+    };
+    type PendingMovieRow = { id: string; raw_metadata: unknown };
+
     // Split lightweight library scan from pending-movie raw_metadata so large
     // user libraries never ship megabytes of JSONB metadata over the wire.
-    const [{ data: rows }, { data: pendingMovieRows }] = await Promise.all([
-      supabase.from("media_items").select("id, source, source_id, kind, title, poster_url, status"),
-      supabase
-        .from("media_items")
-        .select("id, raw_metadata")
-        .eq("source", "tmdb")
-        .eq("kind", "movie")
-        .eq("status", "pending"),
+    const [libraryRows, pendingMovieRows] = await Promise.all([
+      fetchAllRows<LibraryRow>(
+        (from, to) =>
+          supabase
+            .from("media_items")
+            .select("id, source, source_id, kind, title, poster_url, status")
+            .order("updated_at", { ascending: false })
+            .order("id", { ascending: true })
+            .range(from, to) as unknown as PromiseLike<{
+            data: LibraryRow[] | null;
+            error: { message: string } | null;
+          }>,
+      ).catch(() => [] as LibraryRow[]),
+      fetchAllRows<PendingMovieRow>(
+        (from, to) =>
+          supabase
+            .from("media_items")
+            .select("id, raw_metadata")
+            .eq("source", "tmdb")
+            .eq("kind", "movie")
+            .eq("status", "pending")
+            .order("id", { ascending: true })
+            .range(from, to) as unknown as PromiseLike<{
+            data: PendingMovieRow[] | null;
+            error: { message: string } | null;
+          }>,
+      ).catch(() => [] as PendingMovieRow[]),
     ]);
 
-    const libraryRows = rows ?? [];
     const pendingMovieMetaById = new Map<string, unknown>();
-    for (const row of pendingMovieRows ?? []) {
+    for (const row of pendingMovieRows) {
       pendingMovieMetaById.set(row.id, row.raw_metadata);
     }
 
-    const activeRows = libraryRows.filter((r) => r.status === "watching" || r.status === "pending");
+    // Prioritize "watching" over "pending" before applying API lookup caps.
+    const activeRows = libraryRows
+      .filter((r) => r.status === "watching" || r.status === "pending")
+      .sort((a, b) => {
+        if (a.status === b.status) return 0;
+        return a.status === "watching" ? -1 : 1;
+      });
     const activeTvRows = activeRows
       .filter((r) => r.source === "tmdb" && r.kind === "tv")
       .slice(0, MAX_TMDB_LIBRARY_LOOKUPS);
@@ -268,7 +304,7 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
   const personalKeys = new Set<string>();
 
   for (const { row, ep } of personal.tvEpisodes) {
-    if (!ep?.airDate || ep.airDate < todayKey) continue;
+    if (!ep?.airDate || !isValidIsoCalendarDate(ep.airDate) || ep.airDate < todayKey) continue;
     const status = row.status === "watching" || row.status === "pending" ? row.status : null;
     personalKeys.add(`tmdb:tv:${row.source_id}`);
     myItems.push({
@@ -330,8 +366,9 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
       if (!media) continue;
       const status = row.status === "watching" || row.status === "pending" ? row.status : null;
 
-      if (media.nextAiringEpisode) {
+      if (media.nextAiringEpisode && Number.isFinite(media.nextAiringEpisode.airingAt)) {
         const airDate = new Date(media.nextAiringEpisode.airingAt * 1000);
+        if (Number.isNaN(airDate.getTime())) continue;
         const dateKey = bogotaDateKey(airDate);
         if (dateKey >= todayKey) {
           personalKeys.add(`anilist:anime:${row.source_id}`);
@@ -388,6 +425,7 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
     for (const entry of parsedDiscoverAni.data.Page?.airingSchedules ?? []) {
       const m = entry.media;
       if (!m || m.isAdult || (m.popularity ?? 0) < 5000) continue;
+      if (!Number.isFinite(entry.airingAt)) continue;
       const sourceId = String(m.idMal ?? m.id);
       const itemKey = `anilist:anime:${sourceId}`;
       const altKey = `anilist:anime:${m.id}`;
@@ -396,6 +434,7 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
       }
 
       const airDate = new Date(entry.airingAt * 1000);
+      if (Number.isNaN(airDate.getTime())) continue;
       const dateKey = bogotaDateKey(airDate);
       if (dateKey < todayKey || dateKey > weekEndKey) continue;
 
@@ -432,7 +471,14 @@ const loadWeeklySchedule = cache(async (): Promise<WeeklyScheduleData> => {
   for (const { tv, ep } of resolvedOnAir) {
     const itemKey = `tmdb:tv:${tv.id}`;
     if (personalKeys.has(itemKey) || seenDiscoverKeys.has(itemKey)) continue;
-    if (!ep?.airDate || ep.airDate < todayKey || ep.airDate > weekEndKey) continue;
+    if (
+      !ep?.airDate ||
+      !isValidIsoCalendarDate(ep.airDate) ||
+      ep.airDate < todayKey ||
+      ep.airDate > weekEndKey
+    ) {
+      continue;
+    }
     seenDiscoverKeys.add(itemKey);
 
     const match = allLibraryByKey.get(itemKey);

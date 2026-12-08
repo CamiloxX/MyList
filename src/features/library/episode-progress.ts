@@ -66,12 +66,13 @@ export function computeEffectiveSeasonWatched(input: {
   watchedSeasonNumbers: ReadonlySet<number>;
   seasonProgress: Record<string, number>;
 }): number {
+  const cap = Math.max(0, input.seasonEpisodeCount);
   if (input.watchedSeasonNumbers.has(input.seasonNumber)) {
-    return Math.max(0, input.seasonEpisodeCount);
+    return cap;
   }
   const raw = input.seasonProgress[String(input.seasonNumber)] ?? 0;
-  if (raw <= 0) return 0;
-  return input.seasonEpisodeCount > 0 ? Math.min(raw, input.seasonEpisodeCount) : raw;
+  if (raw <= 0 || cap === 0) return 0;
+  return Math.min(raw, cap);
 }
 
 /**
@@ -108,11 +109,12 @@ export function computeTvTotalProgress(input: {
     }
   }
 
+  const clampedWatched = totalEpisodes > 0 ? Math.min(watchedEpisodes, totalEpisodes) : 0;
   const allSeasonsComplete =
     totalEpisodes > 0 &&
-    watchedEpisodes >= totalEpisodes &&
+    clampedWatched >= totalEpisodes &&
     populatedSeasons > 0 &&
     completedSeasons === populatedSeasons;
 
-  return { totalEpisodes, watchedEpisodes, allSeasonsComplete };
+  return { totalEpisodes, watchedEpisodes: clampedWatched, allSeasonsComplete };
 }

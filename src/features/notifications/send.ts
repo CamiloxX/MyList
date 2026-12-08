@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush, { type PushSubscription, WebPushError } from "web-push";
 import { clientEnv } from "@/lib/env/client";
 import { serverEnv } from "@/lib/env/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 import type { PushPayload } from "./types";
@@ -16,10 +17,10 @@ export type DeliveryStats = { sent: number; failed: number; pruned: number };
 
 /**
  * Lazily wires the VAPID details into web-push the first time we try to send.
- * Returns false if any of the three VAPID env vars is missing — callers should
- * treat that as "push isn't set up, do nothing" rather than throwing, so the
- * rest of the app (badges, library writes) keeps working in environments
- * without push configured.
+ * Returns false if any of the three VAPID env vars is missing or invalid —
+ * callers should treat that as "push isn't set up, do nothing" rather than
+ * throwing, so the rest of the app (badges, library writes) keeps working in
+ * environments without push configured.
  */
 function ensureConfigured(): boolean {
   if (configured) return true;
@@ -27,9 +28,14 @@ function ensureConfigured(): boolean {
   const privateKey = serverEnv.VAPID_PRIVATE_KEY;
   const subject = serverEnv.VAPID_SUBJECT;
   if (!publicKey || !privateKey || !subject) return false;
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  configured = true;
-  return true;
+  try {
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+    configured = true;
+    return true;
+  } catch (err) {
+    console.warn("[push] invalid VAPID configuration:", err);
+    return false;
+  }
 }
 
 /**
@@ -131,10 +137,18 @@ export async function sendPushToAll(payload: PushPayload): Promise<DeliveryStats
   if (!ensureConfigured()) return { sent: 0, failed: 0, pruned: 0 };
 
   const admin = createServiceRoleClient();
-  const { data: subs, error } = await admin
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth");
-  if (error || !subs || subs.length === 0) return { sent: 0, failed: 0, pruned: 0 };
-
-  return deliver(admin, subs, payload);
+  try {
+    const subs = await fetchAllRows<SubRow>((from, to) =>
+      admin
+        .from("push_subscriptions")
+        .select("id, endpoint, p256dh, auth")
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+    if (subs.length === 0) return { sent: 0, failed: 0, pruned: 0 };
+    return deliver(admin, subs, payload);
+  } catch (err) {
+    console.warn("[push] failed loading subscriptions:", err);
+    return { sent: 0, failed: 0, pruned: 0 };
+  }
 }

@@ -47,7 +47,12 @@ export function AuthorAside({
           <div className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="font-medium">{displayName}</span>
             {verified ? (
-              <BadgeCheckIcon className="size-4 text-sky-500" aria-label={verifiedLabel} />
+              <BadgeCheckIcon
+                className="size-4 text-sky-500"
+                role={verifiedLabel ? "img" : undefined}
+                aria-label={verifiedLabel}
+                aria-hidden={verifiedLabel ? undefined : true}
+              />
             ) : null}
             {verified && verifiedChipLabel ? (
               <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300">
@@ -73,7 +78,12 @@ export function AuthorAside({
         <div className="inline-flex items-center justify-center gap-1">
           <span className="line-clamp-2 text-sm font-medium leading-tight">{displayName}</span>
           {verified ? (
-            <BadgeCheckIcon className="size-4 shrink-0 text-sky-500" aria-label={verifiedLabel} />
+            <BadgeCheckIcon
+              className="size-4 shrink-0 text-sky-500"
+              role={verifiedLabel ? "img" : undefined}
+              aria-label={verifiedLabel}
+              aria-hidden={verifiedLabel ? undefined : true}
+            />
           ) : null}
         </div>
         {verified && verifiedChipLabel ? (
@@ -115,6 +125,7 @@ function BadgeRow({ badges, className }: { badges: BadgeDefinition[]; className?
             name={def.name}
             className="size-5"
           />
+          {!def.iconUrl ? <span className="sr-only">{def.name}</span> : null}
         </li>
       ))}
     </ul>
@@ -127,7 +138,6 @@ function badgeTierColor(tier: string): string {
       return "text-amber-500";
     case "silver":
       return "text-zinc-400";
-    case "bronze":
     default:
       return "text-orange-600/80";
   }

@@ -2,7 +2,7 @@
 
 import { LinkIcon, LockIcon, Share2Icon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -27,10 +27,17 @@ export function ShareWrappedButton({
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    setShareId(initialShareId);
+  }, [initialShareId]);
+
   const shareUrl = (id: string) => `${window.location.origin}/${locale}/wrapped/share/${id}`;
 
   const copyLink = async (id: string) => {
     try {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable");
+      }
       await navigator.clipboard.writeText(shareUrl(id));
       toast.success(t("copied"));
     } catch {
@@ -42,10 +49,10 @@ export function ShareWrappedButton({
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
         await navigator.share({ title: t("shareTitle", { year }), url: shareUrl(id) });
-      } catch {
-        // User dismissed the sheet — nothing else to do.
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
       }
-      return;
     }
     await copyLink(id);
   };

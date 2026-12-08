@@ -92,9 +92,11 @@ export function BadgeCelebrationProvider({ children }: { children: React.ReactNo
   );
 }
 
+const NOOP: Celebrate = () => {};
+
 export function useBadgeCelebrate(): Celebrate {
   const ctx = useContext(BadgeCelebrationContext);
   // Soft-fail: returning a no-op when the provider is missing keeps the calling
   // form/button working even if it's rendered outside the (app) shell.
-  return ctx ?? (() => {});
+  return ctx ?? NOOP;
 }

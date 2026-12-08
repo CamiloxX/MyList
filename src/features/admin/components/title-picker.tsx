@@ -43,9 +43,14 @@ export function TitlePicker({
       setResults([]);
       return;
     }
+    let cancelled = false;
     startSearch(async () => {
-      setResults(await searchTitlesForBadge(q, source));
+      const next = await searchTitlesForBadge(q, source);
+      if (!cancelled) setResults(next);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [debounced, source]);
 
   const handleSelect = (item: BadgeTitleResult) => {

@@ -58,7 +58,8 @@ export function useChatRealtime(args: {
 
       // resolve_authors() exposes only the safe author-card fields cross-user
       // (the blanket profiles read policy is removed for security).
-      const { data: rows } = await supabase.rpc("resolve_authors", { ids: [userId] });
+      const { data: rows, error } = await supabase.rpc("resolve_authors", { ids: [userId] });
+      if (error) return null;
       const data = rows?.[0] ?? null;
 
       const author: ChatAuthor | null = data
@@ -93,9 +94,11 @@ export function useChatRealtime(args: {
           typingRef.current.delete(row.user_id ?? "");
           publishTyping();
           const author = await resolveAuthor(row.user_id);
-          setMessages((prev) =>
-            prev.some((m) => m.id === row.id) ? prev : [...prev, { ...row, author }],
-          );
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === row.id)) return prev;
+            const next = [...prev, { ...row, author }];
+            return next.length > 200 ? next.slice(-200) : next;
+          });
         },
       )
       .on(
@@ -119,16 +122,22 @@ export function useChatRealtime(args: {
             setRestriction(null);
             return;
           }
-          const row = payload.new as { type?: string; expires_at?: string | null };
-          const active = row.type && (!row.expires_at || new Date(row.expires_at) > new Date());
-          setRestriction(active ? (row.type as "mute" | "ban") : null);
+          const row = payload.new as { type?: unknown; expires_at?: unknown };
+          const validType = row.type === "mute" || row.type === "ban" ? row.type : null;
+          const expiresAt = typeof row.expires_at === "string" ? row.expires_at : null;
+          const active = validType !== null && (!expiresAt || new Date(expiresAt) > new Date());
+          setRestriction(active ? validType : null);
         },
       )
       .on("broadcast", { event: "typing" }, ({ payload }) => {
-        const p = payload as TypingPayload;
-        if (!p?.userId || p.userId === viewerId) return;
+        if (!payload || typeof payload !== "object") return;
+        const p = payload as Partial<TypingPayload>;
+        if (typeof p.userId !== "string" || p.userId.length === 0 || p.userId.length > 64) return;
+        if (p.userId === viewerId) return;
+        if (!typingRef.current.has(p.userId) && typingRef.current.size >= 50) return;
+        const safeName = typeof p.name === "string" ? p.name.trim().slice(0, 50) : "";
         typingRef.current.set(p.userId, {
-          name: p.name ?? "",
+          name: safeName,
           expires: Date.now() + TYPING_TTL_MS,
         });
         publishTyping();

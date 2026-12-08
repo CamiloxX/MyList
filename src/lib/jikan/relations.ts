@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import { anilistQuery } from "@/lib/anilist/client";
 
@@ -87,6 +88,18 @@ const RELATIONS_QUERY = `
 
 export type JikanRelation = { relation: string; malId: number; name: string };
 
+const NUMERIC_ID_RE = /^\d+$/;
+
+function parsePositiveIntId(malId: string | number): number | null {
+  if (typeof malId === "number") {
+    return Number.isSafeInteger(malId) && malId > 0 ? malId : null;
+  }
+  const trimmed = malId.trim();
+  if (!NUMERIC_ID_RE.test(trimmed)) return null;
+  const id = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 function mapRelationType(raw: string): string {
   switch (raw) {
     case "PREQUEL":
@@ -110,15 +123,7 @@ function mapRelationType(raw: string): string {
   }
 }
 
-/**
- * Immediate franchise neighbors of an anime (Prequel/Sequel/Side story/...).
- * Only SFW `ANIME` entries are kept (drops manga/novel). Empty array on any
- * failure — a title with no relations is the common, non-error case.
- */
-export async function getJikanAnimeRelations(malId: string | number): Promise<JikanRelation[]> {
-  const id = typeof malId === "number" ? malId : Number.parseInt(malId, 10);
-  if (!Number.isFinite(id) || id <= 0) return [];
-
+const loadAnimeRelations = cache(async (id: number): Promise<JikanRelation[]> => {
   try {
     const raw = await anilistQuery<unknown>(RELATIONS_QUERY, { id }, { revalidate: 86400 });
     const parsed = relationsQuerySchema.parse(raw);
@@ -144,6 +149,18 @@ export async function getJikanAnimeRelations(malId: string | number): Promise<Ji
     console.warn("[anilist-relations] failed:", error);
     return [];
   }
+});
+
+/**
+ * Immediate franchise neighbors of an anime (Prequel/Sequel/Side story/...).
+ * Only SFW `ANIME` entries are kept (drops manga/novel). Empty array on any
+ * failure — a title with no relations is the common, non-error case.
+ * Deduplicated per render via React.cache.
+ */
+export async function getJikanAnimeRelations(malId: string | number): Promise<JikanRelation[]> {
+  const id = parsePositiveIntId(malId);
+  if (!id) return [];
+  return loadAnimeRelations(id);
 }
 
 export type FranchiseNode = {
@@ -153,10 +170,12 @@ export type FranchiseNode = {
 };
 
 // Bounded so a giant franchise (Fate, Gundam) can't fan out forever. AniList
-// allows ~30-90 req/min so a short pacing delay keeps bursts friendly.
+// allows ~30-90 req/min so small concurrent frontier batches with short inter-batch
+// pacing stay comfortably within rate limits while cutting sequential RTT waterfalls.
 const MAX_NODES = 14;
 const MAX_HOPS = 10;
-const REL_DELAY_MS = 300;
+const REL_BATCH_CONCURRENCY = 3;
+const REL_DELAY_MS = 150;
 
 // Relation types that stay inside one franchise's watchable graph. Excludes
 // Character/Other/Adaptation which jump to unrelated works or other media.
@@ -179,11 +198,12 @@ function sleep(ms: number): Promise<void> {
  * Breadth-first walk of the anime franchise graph from a starting title. BFS
  * (not a prequel→sequel chain) so side stories / movies / OVAs are all reached;
  * the `visited` set makes it cycle-immune (anime graphs have prequel⇄sequel
- * loops). Runs sequentially with a brief delay to stay under AniList's rate
- * limit. Returns the franchise nodes with their parent edge so callers can
- * order them.
+ * loops). Processes frontier batches with bounded concurrency and stops network
+ * expansion as soon as `MAX_NODES` entries are discovered.
  */
 export async function traverseAnimeFranchise(originMalId: number): Promise<FranchiseNode[]> {
+  if (!Number.isSafeInteger(originMalId) || originMalId <= 0) return [];
+
   const visited = new Set<number>([originMalId]);
   const queue: Array<{
     malId: number;
@@ -194,18 +214,41 @@ export async function traverseAnimeFranchise(originMalId: number): Promise<Franc
   const nodes: FranchiseNode[] = [];
 
   while (queue.length > 0 && nodes.length < MAX_NODES) {
-    const cur = queue.shift();
-    if (!cur) break;
-    nodes.push({ malId: cur.malId, relationToParent: cur.relation, parentMalId: cur.parent });
-    if (cur.hop >= MAX_HOPS) continue;
+    if (visited.size >= MAX_NODES) {
+      while (queue.length > 0 && nodes.length < MAX_NODES) {
+        const cur = queue.shift();
+        if (cur) {
+          nodes.push({ malId: cur.malId, relationToParent: cur.relation, parentMalId: cur.parent });
+        }
+      }
+      break;
+    }
 
-    const rels = await getJikanAnimeRelations(cur.malId);
-    await sleep(REL_DELAY_MS);
-    for (const r of rels) {
+    const remaining = MAX_NODES - nodes.length;
+    const batch = queue.splice(0, Math.min(REL_BATCH_CONCURRENCY, queue.length, remaining));
+    for (const cur of batch) {
+      nodes.push({ malId: cur.malId, relationToParent: cur.relation, parentMalId: cur.parent });
+    }
+
+    const toExpand = batch.filter((cur) => cur.hop < MAX_HOPS);
+    if (toExpand.length === 0) continue;
+
+    const relLists = await Promise.all(toExpand.map((cur) => getJikanAnimeRelations(cur.malId)));
+    for (let i = 0; i < toExpand.length; i += 1) {
+      const cur = toExpand[i];
+      const rels = relLists[i];
+      if (!cur || !rels) continue;
+      for (const r of rels) {
+        if (visited.size >= MAX_NODES) break;
+        if (!FOLLOW.has(r.relation) || visited.has(r.malId)) continue;
+        visited.add(r.malId);
+        queue.push({ malId: r.malId, parent: cur.malId, relation: r.relation, hop: cur.hop + 1 });
+      }
       if (visited.size >= MAX_NODES) break;
-      if (!FOLLOW.has(r.relation) || visited.has(r.malId)) continue;
-      visited.add(r.malId);
-      queue.push({ malId: r.malId, parent: cur.malId, relation: r.relation, hop: cur.hop + 1 });
+    }
+
+    if (queue.length > 0 && nodes.length < MAX_NODES && visited.size < MAX_NODES) {
+      await sleep(REL_DELAY_MS);
     }
   }
   return nodes;

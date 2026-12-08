@@ -9,7 +9,7 @@ import { computeNextCarouselScrollLeft } from "./horizontal-rail-math";
 
 type HorizontalRailProps = {
   header: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   prevLabel: string;
   nextLabel: string;
   /** Interval in ms for automatic smooth advancing; omits auto-advance when unset or <= 0. */
@@ -56,6 +56,7 @@ export function HorizontalRail({
     const el = railRef.current;
     if (!el) return;
     syncScrollState();
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(syncScrollState);
     ro.observe(el);
     return () => {
@@ -63,15 +64,24 @@ export function HorizontalRail({
     };
   }, [syncScrollState]);
 
+  // Re-evaluate overflow when rail children change without resizing the container box.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: children intentionally triggers scrollWidth re-measurement
+  useEffect(() => {
+    syncScrollState();
+  }, [children, syncScrollState]);
+
   useEffect(() => {
     if (!autoAdvanceMs || autoAdvanceMs <= 0) return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (mq.matches) return;
+    const mq =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    if (mq?.matches) return;
 
     const timerId = window.setInterval(() => {
       const el = railRef.current;
       if (!el) return;
-      if (pausedRef.current || document.hidden) return;
+      if (pausedRef.current || document.hidden || mq?.matches) return;
       if (Date.now() - lastManualAtRef.current < autoAdvanceMs) return;
 
       const nextLeft = computeNextCarouselScrollLeft({
@@ -115,11 +125,11 @@ export function HorizontalRail({
   return (
     <section
       className={cn("flex min-w-0 max-w-full flex-col gap-3", className)}
-      onPointerEnter={() => {
-        pausedRef.current = true;
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") pausedRef.current = true;
       }}
-      onPointerLeave={() => {
-        pausedRef.current = false;
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") pausedRef.current = false;
       }}
       onFocusCapture={() => {
         pausedRef.current = true;
@@ -131,6 +141,9 @@ export function HorizontalRail({
         pausedRef.current = true;
       }}
       onTouchEnd={() => {
+        pausedRef.current = false;
+      }}
+      onTouchCancel={() => {
         pausedRef.current = false;
       }}
     >
