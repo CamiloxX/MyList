@@ -2,7 +2,13 @@
   "app": {
     "title": "MyList",
     "tagline": "Your personal library for movies, series and anime",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "splash": {
+      "tagline": "Your series and movies diary",
+      "ariaLabel": "Starting MyList",
+      "skip": "Skip",
+      "logoAlt": "MyList"
+    }
   },
   "nav": {
     "library": "Library",

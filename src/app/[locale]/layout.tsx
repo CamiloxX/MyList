@@ -5,6 +5,7 @@ import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { ViewTransitions } from "next-view-transitions";
 import { BackgroundParticles } from "@/components/background-particles";
+import { MyListIntroSplash } from "@/components/motion/mylist-intro-splash";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -93,6 +94,7 @@ export default async function LocaleLayout({
     notFound();
   }
   setRequestLocale(locale);
+  const t = await getTranslations({ locale, namespace: "app" });
 
   return (
     <html
@@ -101,13 +103,13 @@ export default async function LocaleLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} h-full antialiased`}
     >
       <head>
-        {/* Apply stored theme class before first paint to avoid FOUC.
-            Reads localStorage('mylist-theme'); absence falls through to the
-            CSS @media (prefers-color-scheme) default. */}
+        <link rel="preload" as="image" href="/logo-mylist-full.png" fetchPriority="high" />
+        {/* Apply stored theme class and pre-paint splash skip flag before first paint
+            to avoid FOUC or double splash flashes within the same session. */}
         <script
           // biome-ignore lint/security/noDangerouslySetInnerHtml: trusted inline init script with no user input
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('mylist-theme');if(t==='dark'||t==='light'){document.documentElement.classList.add(t);}}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('mylist-theme');if(t==='dark'||t==='light'){document.documentElement.classList.add(t);}if(sessionStorage.getItem('mylist:intro-shown')==='1'){document.documentElement.setAttribute('data-mylist-splash','skip');}}catch(e){}})();`,
           }}
         />
       </head>
@@ -120,6 +122,15 @@ export default async function LocaleLayout({
               enableSystem
               disableTransitionOnChange
             >
+              <MyListIntroSplash
+                logoSrc="/logo-mylist-full.png"
+                logoAlt={t("splash.logoAlt")}
+                tagline={t("splash.tagline")}
+                ariaLabel={t("splash.ariaLabel")}
+                skipLabel={t("splash.skip")}
+                oncePerSession
+                soundEnabled
+              />
               <BackgroundParticles />
               {children}
               <CommandPalette />

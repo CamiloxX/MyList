@@ -1,0 +1,435 @@
+/* ==========================================================================
+   MyList Entry Splash — Mobile PWA Launch & Desktop Web Entry
+   Animates the exact untouched /logo-mylist-full.png (0 pixel modifications).
+   Supports zero-flash SSR pre-paint skip via html[data-mylist-splash="skip"].
+   ========================================================================== */
+
+.ml-splash-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  min-height: 100vh;
+  height: 100dvh;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
+  background-color: var(--background, #14061b);
+  background-image:
+    radial-gradient(560px 420px at 50% 48%, rgba(253, 87, 101, 0.085), transparent 70%),
+    radial-gradient(880px 640px at 50% 52%, rgba(46, 19, 59, 0.42), rgba(11, 3, 16, 0.72));
+  color: var(--foreground, #fef7e4);
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+  touch-action: none;
+  overflow: hidden;
+  transition: opacity 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Optional modifier for embedded preview containers */
+.ml-splash-overlay.ml-splash-contained {
+  position: absolute;
+  min-height: 100%;
+  height: 100%;
+  z-index: 40;
+  padding: 0;
+}
+
+.ml-splash-overlay.ml-splash-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+:root.light .ml-splash-overlay,
+[data-theme="light"] .ml-splash-overlay {
+  background-color: var(--background, #fdfbf7);
+  background-image:
+    radial-gradient(560px 420px at 50% 48%, rgba(106, 13, 182, 0.06), transparent 72%),
+    radial-gradient(900px 640px at 50% 52%, rgba(245, 238, 250, 0.55), transparent 78%);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .ml-splash-overlay {
+    background-color: var(--background, #fdfbf7);
+    background-image:
+      radial-gradient(560px 420px at 50% 48%, rgba(106, 13, 182, 0.06), transparent 72%),
+      radial-gradient(900px 640px at 50% 52%, rgba(245, 238, 250, 0.55), transparent 78%);
+  }
+}
+
+/* Pre-paint skip rule triggered by the synchronous inline script in layout/component */
+html:root[data-mylist-splash="skip"] .ml-splash-overlay {
+  display: none;
+}
+
+/* Subtle studio grain texture */
+.ml-splash-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: radial-gradient(rgba(254, 247, 228, 0.8) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+
+:root.light .ml-splash-grain,
+[data-theme="light"] .ml-splash-grain {
+  opacity: 0.018;
+  background-image: radial-gradient(rgba(36, 6, 48, 0.45) 0.5px, transparent 0.5px);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .ml-splash-grain {
+    opacity: 0.018;
+    background-image: radial-gradient(rgba(36, 6, 48, 0.45) 0.5px, transparent 0.5px);
+  }
+}
+
+.ml-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  transition:
+    transform 320ms cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ml-splash-exiting .ml-splash-stage {
+  transform: scale(0.975) translateY(-4px);
+  opacity: 0;
+}
+
+/* Hairline cinema aperture line */
+.ml-splash-aperture {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 120px;
+  height: 2px;
+  margin-left: -60px;
+  margin-top: -12px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(253, 87, 101, 0.85) 35%,
+    rgba(254, 247, 228, 0.95) 50%,
+    rgba(253, 87, 101, 0.85) 65%,
+    transparent 100%
+  );
+  transform-origin: center;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:root.light .ml-splash-aperture,
+[data-theme="light"] .ml-splash-aperture {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(253, 87, 101, 0.8) 35%,
+    rgba(106, 13, 182, 0.9) 50%,
+    rgba(253, 87, 101, 0.8) 65%,
+    transparent 100%
+  );
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .ml-splash-aperture {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(253, 87, 101, 0.8) 35%,
+      rgba(106, 13, 182, 0.9) 50%,
+      rgba(253, 87, 101, 0.8) 65%,
+      transparent 100%
+    );
+  }
+}
+
+/* Single fine concentric echo ring behind the die-cut sticker */
+.ml-splash-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 196px;
+  height: 196px;
+  margin-left: -98px;
+  margin-top: -112px;
+  border-radius: 9999px;
+  border: 1px solid rgba(253, 87, 101, 0.28);
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* Untouched PNG logo container */
+.ml-splash-logo-wrap {
+  position: relative;
+  width: 188px;
+  height: 191px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform-origin: 50% 62%;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 18px 34px rgba(8, 2, 13, 0.62));
+}
+
+:root.light .ml-splash-logo-wrap,
+[data-theme="light"] .ml-splash-logo-wrap {
+  filter: drop-shadow(0 14px 28px rgba(36, 6, 48, 0.16));
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .ml-splash-logo-wrap {
+    filter: drop-shadow(0 14px 28px rgba(36, 6, 48, 0.16));
+  }
+}
+
+.ml-splash-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  image-rendering: auto;
+}
+
+/* Alpha-masked satin sheen overlay (strictly clipped to original PNG alpha, 0 pixel edits) */
+.ml-splash-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  overflow: hidden;
+}
+
+.ml-splash-sheen::after {
+  content: "";
+  position: absolute;
+  top: -35%;
+  bottom: -35%;
+  left: -80%;
+  width: 68%;
+  background: linear-gradient(
+    112deg,
+    transparent 24%,
+    rgba(254, 247, 228, 0.38) 50%,
+    transparent 76%
+  );
+  transform: translateX(0%) skewX(-16deg);
+  opacity: 0;
+}
+
+.ml-splash-tagline {
+  margin: 0;
+  font-family: var(
+    --font-geist-sans,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif
+  );
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--muted-foreground, #bfa8cc);
+  opacity: 0;
+  transform: translateY(6px);
+  text-align: center;
+  padding: 0 24px;
+}
+
+.ml-splash-skip {
+  position: absolute;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  font-family: var(
+    --font-geist-sans,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif
+  );
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground, #bfa8cc);
+  opacity: 0;
+  background: transparent;
+  border: 0;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.ml-splash-skip:hover {
+  color: var(--foreground, #fef7e4);
+}
+
+/* Animations trigger in lockstep only once data-ready="true" (after PNG decode) */
+.ml-splash-overlay[data-ready="true"] .ml-splash-aperture {
+  animation: mlSplashAperture 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ml-splash-overlay[data-ready="true"] .ml-splash-logo-wrap {
+  animation: mlSplashStickerPop 460ms cubic-bezier(0.22, 1.16, 0.36, 1) 50ms forwards;
+}
+
+.ml-splash-overlay[data-ready="true"] .ml-splash-ring {
+  animation: mlSplashRing 660ms cubic-bezier(0.16, 1, 0.3, 1) 190ms forwards;
+}
+
+.ml-splash-overlay[data-ready="true"] .ml-splash-sheen::after {
+  animation: mlSplashSheenSweep 640ms cubic-bezier(0.25, 0.9, 0.3, 1) 260ms forwards;
+}
+
+.ml-splash-overlay[data-ready="true"] .ml-splash-tagline {
+  animation: mlSplashTagline 380ms cubic-bezier(0.22, 1, 0.36, 1) 310ms forwards;
+}
+
+.ml-splash-overlay[data-ready="true"] .ml-splash-skip {
+  animation: mlSplashSkipReveal 300ms ease 520ms forwards;
+}
+
+/* Mobile PWA proportions */
+@media (max-width: 640px) {
+  .ml-splash-logo-wrap {
+    width: 152px;
+    height: 154px;
+  }
+  .ml-splash-ring {
+    width: 162px;
+    height: 162px;
+    margin-left: -81px;
+    margin-top: -96px;
+  }
+  .ml-splash-tagline {
+    font-size: 10px;
+    letter-spacing: 0.15em;
+  }
+}
+
+.ml-splash-contained .ml-splash-logo-wrap {
+  width: 146px;
+  height: 148px;
+}
+
+.ml-splash-contained .ml-splash-ring {
+  width: 156px;
+  height: 156px;
+  margin-left: -78px;
+  margin-top: -92px;
+}
+
+.ml-splash-contained .ml-splash-tagline {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+
+@keyframes mlSplashAperture {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  38% {
+    opacity: 0.95;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.18);
+  }
+}
+
+@keyframes mlSplashStickerPop {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.84) rotate(-2.2deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.028) rotate(0.4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes mlSplashRing {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.76);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.34);
+  }
+}
+
+@keyframes mlSplashSheenSweep {
+  0% {
+    opacity: 0;
+    transform: translateX(-10%) skewX(-16deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(350%) skewX(-16deg);
+  }
+}
+
+@keyframes mlSplashTagline {
+  0% {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  100% {
+    opacity: 0.88;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mlSplashSkipReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.52;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ml-splash-overlay[data-ready="true"] .ml-splash-aperture,
+  .ml-splash-overlay[data-ready="true"] .ml-splash-ring,
+  .ml-splash-overlay[data-ready="true"] .ml-splash-sheen::after {
+    animation: none;
+    opacity: 0;
+  }
+  .ml-splash-overlay[data-ready="true"] .ml-splash-logo-wrap,
+  .ml-splash-overlay[data-ready="true"] .ml-splash-tagline {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -2,7 +2,13 @@
   "app": {
     "title": "MyList",
     "tagline": "Tu biblioteca personal de pelis, series y anime",
-    "signOut": "Salir"
+    "signOut": "Salir",
+    "splash": {
+      "tagline": "Tu diario de series y películas",
+      "ariaLabel": "Iniciando MyList",
+      "skip": "Omitir",
+      "logoAlt": "MyList"
+    }
   },
   "nav": {
     "library": "Biblioteca",
